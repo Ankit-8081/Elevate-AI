@@ -88,8 +88,13 @@ const FriendsPopup = ({ onClose, navigate }) => {
   const [friends, setFriends] = useState([]);
 
   useEffect(() => {
-    fetchRequests();
-    fetchFriends();
+    const refresh = () => {
+      fetchRequests().catch(console.error);
+      fetchFriends().catch(console.error);
+    };
+    refresh();
+    const interval = setInterval(refresh, 5000);
+    return () => clearInterval(interval);
   }, []);
   useEffect(() => {
   const handleClick = (e) => {
@@ -769,6 +774,9 @@ await axios.post(
 
   } catch (err) {
     console.error("Send error", err);
+    setMessages((prev) => prev.filter((m) => m.id !== tempMsg.id));
+    setInputText(tempMsg.message);
+    alert(err.response?.data?.detail || "Message could not be sent");
   }
 };
 
@@ -1015,7 +1023,10 @@ const filteredMessages = messages.filter((msg) => {
   id="fileInput"
   type="file"
   hidden
-  onChange={(e) => setSelectedFile(e.target.files[0])}
+  onChange={(e) => {
+    setSelectedFile(e.target.files[0]);
+    e.target.value = ""; // so the same file can be picked again
+  }}
 />
                   <div className="flex gap-1 text-slate-400">
                     <div className="relative">

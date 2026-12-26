@@ -25,3 +25,4 @@ tiktoken
 google-auth
 langchain-tavily
 opencv-python-headless
+cloudinary

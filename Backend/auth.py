@@ -11,6 +11,8 @@ from datetime import datetime, timedelta
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
+import storage
+
 from fastapi import HTTPException, Depends, APIRouter
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
@@ -324,6 +326,16 @@ def delete_account(credentials: HTTPAuthorizationCredentials = Depends(security)
 
     user_id = user["id"]
 
+    cursor.execute(
+        """SELECT profile_image AS url FROM users WHERE id=%s
+           UNION SELECT cover_image FROM users WHERE id=%s
+           UNION SELECT resume FROM users WHERE id=%s
+           UNION SELECT image FROM feed_posts WHERE user_email=%s
+           UNION SELECT file_url FROM direct_messages WHERE sender_id=%s OR receiver_id=%s""",
+        (user_id, user_id, user_id, email, user_id, user_id),
+    )
+    files = [row["url"] for row in cursor.fetchall()]
+
     # Delete all related data (no FK cascades in schema)
     cursor.execute("DELETE FROM chat_messages WHERE user_email=%s", (email,))
     cursor.execute("DELETE FROM post_likes WHERE user_email=%s", (email,))
@@ -354,5 +366,7 @@ def delete_account(credentials: HTTPAuthorizationCredentials = Depends(security)
 
     conn.commit()
     conn.close()
+    for url in files:
+        storage.delete(url)
 
     return {"message": "Account deleted successfully"}
