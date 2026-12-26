@@ -970,20 +970,21 @@ def get_feed(credentials: HTTPAuthorizationCredentials = Depends(security)):
     email = verify_token(credentials.credentials)
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT f.*, u.name, u.profile_image FROM feed_posts f JOIN users u ON f.user_email = u.email ORDER BY f.created_at DESC")
-    posts = cursor.fetchall()
+    cursor.execute(
+        """SELECT f.*, u.name, u.profile_image,
+             (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = f.id) AS likes,
+             EXISTS(SELECT 1 FROM post_likes l WHERE l.post_id = f.id AND l.user_email = %s) AS liked,
+             (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = f.id) AS comments
+           FROM feed_posts f JOIN users u ON f.user_email = u.email
+           ORDER BY f.created_at DESC""",
+        (email,),
+    )
     result = []
-    for p in posts:
-        cursor.execute("SELECT COUNT(*) AS n FROM post_likes WHERE post_id=%s", (p["id"],))
-        likes = cursor.fetchone()["n"]
-        cursor.execute("SELECT 1 FROM post_likes WHERE post_id=%s AND user_email=%s", (p["id"], email))
-        liked = cursor.fetchone() is not None
-        cursor.execute("SELECT COUNT(*) AS n FROM post_comments WHERE post_id=%s", (p["id"],))
-        comments = cursor.fetchone()["n"]
+    for p in cursor.fetchall():
         result.append({
             "id": p["id"], "content": p["content"], "image": p["image"],
             "type": p["type"], "tags": json.loads(p["tags"]) if p["tags"] else [],
-            "created_at": p["created_at"], "likes": likes, "liked": liked, "comments": comments,
+            "created_at": p["created_at"], "likes": p["likes"], "liked": p["liked"], "comments": p["comments"],
             "author": {"name": p["name"], "avatar": p["profile_image"] or "👤"},
             "is_mine": p["user_email"] == email,
         })
@@ -1154,32 +1155,32 @@ def get_inbox(credentials: HTTPAuthorizationCredentials = Depends(security)):
     cursor.execute("SELECT id FROM users WHERE email=%s", (email,))
     user_id = cursor.fetchone()["id"]
 
+    # one row per conversation: its latest message the user hasn't deleted
     cursor.execute(
-        "SELECT CASE WHEN sender_id=%s THEN receiver_id ELSE sender_id END as other_user_id, MAX(created_at) as last_time FROM direct_messages WHERE sender_id=%s OR receiver_id=%s GROUP BY other_user_id ORDER BY last_time DESC",
-        (user_id, user_id, user_id),
+        """WITH mine AS (
+             SELECT *, CASE WHEN sender_id = %(me)s THEN receiver_id ELSE sender_id END AS other_id
+             FROM direct_messages WHERE sender_id = %(me)s OR receiver_id = %(me)s
+           ),
+           latest AS (
+             SELECT DISTINCT ON (other_id) other_id, sender_id, message, file_type, created_at
+             FROM mine
+             WHERE (sender_id = %(me)s AND deleted_for_sender = 0)
+                OR (receiver_id = %(me)s AND deleted_for_receiver = 0)
+             ORDER BY other_id, created_at DESC
+           )
+           SELECT u.id, u.name, u.profile_image, l.sender_id, l.message, l.file_type,
+             (SELECT COUNT(*) FROM mine m WHERE m.other_id = l.other_id
+                AND m.receiver_id = %(me)s AND m.is_read = 0) AS unread_count
+           FROM latest l JOIN users u ON u.id = l.other_id
+           ORDER BY (SELECT MAX(created_at) FROM mine m WHERE m.other_id = l.other_id) DESC""",
+        {"me": user_id},
     )
-    rows = cursor.fetchall()
-    conversations = []
-
-    for r in rows:
-        other_id = r["other_user_id"]
-        cursor.execute("SELECT id, name, profile_image FROM users WHERE id=%s", (other_id,))
-        user_data = cursor.fetchone()
-        cursor.execute(
-            "SELECT sender_id, message, file_url, file_type FROM direct_messages WHERE (sender_id=%s AND receiver_id=%s AND deleted_for_sender=0) OR (sender_id=%s AND receiver_id=%s AND deleted_for_receiver=0) ORDER BY created_at DESC LIMIT 1",
-            (user_id, other_id, other_id, user_id),
-        )
-        last_msg = cursor.fetchone()
-        if not last_msg:
-            continue
-        cursor.execute("SELECT COUNT(*) AS n FROM direct_messages WHERE sender_id=%s AND receiver_id=%s AND is_read=0", (other_id, user_id))
-        unread_count = cursor.fetchone()["n"]
-        conversations.append({
-            "user_id": user_data["id"], "name": user_data["name"],
-            "profile_image": user_data["profile_image"] or "",
-            "last_message": last_msg["message"] if last_msg["message"] else f"📎 {last_msg['file_type'] or 'File'}",
-            "last_sender_id": last_msg["sender_id"], "unread_count": unread_count,
-        })
+    conversations = [{
+        "user_id": r["id"], "name": r["name"],
+        "profile_image": r["profile_image"] or "",
+        "last_message": r["message"] if r["message"] else f"📎 {r['file_type'] or 'File'}",
+        "last_sender_id": r["sender_id"], "unread_count": r["unread_count"],
+    } for r in cursor.fetchall()]
 
     conn.close()
     return conversations

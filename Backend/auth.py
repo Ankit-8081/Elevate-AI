@@ -1,8 +1,6 @@
 import os
 import json
 import time
-import psycopg2
-import psycopg2.extras
 
 from collections import defaultdict, deque
 from jose import jwt, JWTError
@@ -12,6 +10,7 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 
 import storage
+from db import get_db
 
 from fastapi import HTTPException, Depends, APIRouter
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -29,16 +28,6 @@ TOKEN_EXPIRE_HOURS = 24
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security = HTTPBearer()
-
-# ─────────────────────────────────────────────
-# DATABASE
-# ─────────────────────────────────────────────
-DATABASE_URL = os.getenv("DATABASE_URL")
-
-def get_db():
-    conn = psycopg2.connect(DATABASE_URL)
-    conn.cursor_factory = psycopg2.extras.RealDictCursor
-    return conn
 
 # ─────────────────────────────────────────────
 # PASSWORD UTILS
