@@ -21,12 +21,11 @@ from langchain_core.messages import HumanMessage
 from fastapi import FastAPI, HTTPException, Depends, UploadFile, File, Form
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
 
 from dotenv import load_dotenv
 
 # ── Internal modules ──
+import storage
 from Roadmap import Roadmap
 from interview_ai import generate_question, evaluate_answer, analyze_video
 from models import InterviewStart
@@ -47,24 +46,11 @@ from auth import (
 load_dotenv()
 
 # ─────────────────────────────────────────────
-# DIRECTORIES
-# ─────────────────────────────────────────────
-UPLOAD_DIR = "uploads"
-PROFILE_DIR = "profile_images"
-RESUME_DIR = "resume"
-
-os.makedirs(UPLOAD_DIR, exist_ok=True)
-os.makedirs(PROFILE_DIR, exist_ok=True)
-os.makedirs(RESUME_DIR, exist_ok=True)
-
-# ─────────────────────────────────────────────
 # APP INIT
 # ─────────────────────────────────────────────
 app = FastAPI()
 roadmap_engine = Roadmap()
 
-app.mount("/images", StaticFiles(directory=PROFILE_DIR), name="images")
-app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 app.add_middleware(
     CORSMiddleware,
@@ -421,6 +407,19 @@ def update_profile(data: ProfileUpdate, credentials: HTTPAuthorizationCredential
     return {"message": "Profile updated"}
 
 
+def replace_user_file(email: str, column: str, url: str):
+    # column is always one of our own constants, never user input
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(f"SELECT {column} AS old FROM users WHERE email=%s", (email,))
+    row = cursor.fetchone()
+    cursor.execute(f"UPDATE users SET {column}=%s WHERE email=%s", (url, email))
+    conn.commit()
+    conn.close()
+    if row:
+        storage.delete(row["old"])
+
+
 @app.post("/profile/upload-image")
 async def upload_profile_image(
     file: UploadFile = File(...),
@@ -428,16 +427,9 @@ async def upload_profile_image(
 ):
     email = verify_token(credentials.credentials)
     ext, data = await read_upload(file, IMAGE_TYPES)
-    filename = f"{uuid.uuid4()}.{ext}"
-    path = os.path.join(PROFILE_DIR, filename)
-    with open(path, "wb") as f:
-        f.write(data)
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE users SET profile_image=%s WHERE email=%s", (f"/images/{filename}", email))
-    conn.commit()
-    conn.close()
-    return {"profile_image": f"/images/{filename}"}
+    url = await asyncio.to_thread(storage.save, "images", f"{uuid.uuid4()}.{ext}", data)
+    replace_user_file(email, "profile_image", url)
+    return {"profile_image": url}
 
 
 @app.post("/profile/upload-cover")
@@ -447,16 +439,9 @@ async def upload_cover_image(
 ):
     email = verify_token(credentials.credentials)
     ext, data = await read_upload(file, IMAGE_TYPES)
-    filename = f"{uuid.uuid4()}.{ext}"
-    path = os.path.join(PROFILE_DIR, filename)
-    with open(path, "wb") as f:
-        f.write(data)
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE users SET cover_image=%s WHERE email=%s", (f"/images/{filename}", email))
-    conn.commit()
-    conn.close()
-    return {"cover_image": f"/images/{filename}"}
+    url = await asyncio.to_thread(storage.save, "images", f"{uuid.uuid4()}.{ext}", data)
+    replace_user_file(email, "cover_image", url)
+    return {"cover_image": url}
 
 
 @app.post("/profile/upload-resume")
@@ -466,16 +451,19 @@ async def upload_resume(
 ):
     email = verify_token(credentials.credentials)
     ext, data = await read_upload(file, RESUME_TYPES)
-    filename = f"{uuid.uuid4()}.{ext}"
-    path = os.path.join(RESUME_DIR, filename)
-    with open(path, "wb") as f:
-        f.write(data)
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE users SET resume=%s WHERE email=%s", (f"/resume-files/{filename}", email))
-    conn.commit()
-    conn.close()
-    return {"resume": f"/resume-files/{filename}"}
+    url = await asyncio.to_thread(storage.save, "resume-files", f"{uuid.uuid4()}.{ext}", data)
+    replace_user_file(email, "resume", url)
+    return {"resume": url}
+
+
+@app.get("/images/{filename}")
+def get_image(filename: str):
+    return storage.serve("images", filename)
+
+
+@app.get("/uploads/{filename}")
+def get_upload(filename: str):
+    return storage.serve("uploads", filename)
 
 
 @app.get("/resume-files/{filename}")
@@ -486,10 +474,9 @@ def get_resume_file(filename: str, credentials: HTTPAuthorizationCredentials = D
     cursor.execute("SELECT resume FROM users WHERE email=%s", (email,))
     row = cursor.fetchone()
     conn.close()
-    path = os.path.join(RESUME_DIR, filename)
-    if not row or row["resume"] != f"/resume-files/{filename}" or not os.path.isfile(path):
+    if not row or row["resume"] != f"/resume-files/{filename}":
         raise HTTPException(status_code=404, detail="Resume not found")
-    return FileResponse(path, filename=filename)
+    return storage.serve("resume-files", filename)
 
 
 # ── Resume ────────────────────────────────────
@@ -807,6 +794,11 @@ def leaderboard(credentials: HTTPAuthorizationCredentials = Depends(security)):
 
     cursor.execute("SELECT sender_id, receiver_id FROM friend_requests WHERE status='accepted'")
     friendships = cursor.fetchall()
+    cursor.execute(
+        "SELECT sender_id, receiver_id FROM friend_requests WHERE status='pending' AND sender_id=%s",
+        (current_user_id,),
+    )
+    sent_to = {r["receiver_id"] for r in cursor.fetchall()}
     conn.close()
 
     friend_set = set()
@@ -836,6 +828,7 @@ def leaderboard(credentials: HTTPAuthorizationCredentials = Depends(security)):
             "skillsMastered": len(skills),
             "profileViews": r["profile_views"] if "profile_views" in r.keys() else 0,
             "badges": ["Verified"], "isFriend": r["id"] in friend_set,
+            "requestSent": r["id"] in sent_to,
         })
 
     trending_skill = max(skill_counter, key=skill_counter.get) if skill_counter else ""
@@ -960,10 +953,7 @@ async def create_post(
     if file:
         ext, data = await read_upload(file, IMAGE_TYPES)
         filename = f"{uuid.uuid4()}.{ext}"
-        path = os.path.join("uploads", filename)
-        with open(path, "wb") as f:
-            f.write(data)
-        image_path = f"/uploads/{filename}"
+        image_path = await asyncio.to_thread(storage.save, "uploads", filename, data)
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute(
@@ -1058,7 +1048,7 @@ def delete_post(post_id: int, credentials: HTTPAuthorizationCredentials = Depend
     email = verify_token(credentials.credentials)
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT user_email FROM feed_posts WHERE id=%s", (post_id,))
+    cursor.execute("SELECT user_email, image FROM feed_posts WHERE id=%s", (post_id,))
     post = cursor.fetchone()
     if not post:
         conn.close()
@@ -1071,6 +1061,7 @@ def delete_post(post_id: int, credentials: HTTPAuthorizationCredentials = Depend
     cursor.execute("DELETE FROM feed_posts WHERE id=%s", (post_id,))
     conn.commit()
     conn.close()
+    storage.delete(post["image"])
     return {"message": "Post deleted"}
 
 
@@ -1141,9 +1132,7 @@ async def send_message(
         if ext not in ["png", "jpg", "jpeg", "pdf", "mp4", "mp3"]:
             raise HTTPException(status_code=400, detail="Invalid file extension")
         filename = f"{uuid.uuid4()}.{ext}"
-        with open(os.path.join("uploads", filename), "wb") as f:
-            f.write(contents)
-        file_url = f"/uploads/{filename}"
+        file_url = await asyncio.to_thread(storage.save, "uploads", filename, contents)
         file_type = file.content_type
         file_name = file.filename
 
@@ -1234,10 +1223,7 @@ def delete_message(
 
     if delete_for_everyone and user_id == msg["sender_id"]:
         cursor.execute("UPDATE direct_messages SET deleted_for_sender=1, deleted_for_receiver=1 WHERE id=%s", (message_id,))
-        if msg["file_url"]:
-            file_path = msg["file_url"].replace("/uploads/", "uploads/")
-            if os.path.exists(file_path):
-                os.remove(file_path)
+        storage.delete(msg["file_url"])
     elif user_id == msg["sender_id"]:
         cursor.execute("UPDATE direct_messages SET deleted_for_sender=1 WHERE id=%s", (message_id,))
     elif user_id == msg["receiver_id"]:
