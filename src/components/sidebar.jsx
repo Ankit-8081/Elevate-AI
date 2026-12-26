@@ -20,7 +20,7 @@ const Sidebar = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [requestCount, setRequestCount] = useState(0);
-  const API = import.meta.env.VITE_API_URL;
+  const API = import.meta.env.VITE_API_BASE_URL;
   const token = localStorage.getItem("token");
   const [messageCount, setMessageCount] = useState(0);
 

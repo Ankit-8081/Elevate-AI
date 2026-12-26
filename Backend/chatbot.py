@@ -12,11 +12,12 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables import RunnableWithMessageHistory, RunnablePassthrough
 from langchain_community.chat_message_histories import ChatMessageHistory
 from langchain_core.chat_history import BaseChatMessageHistory
+from langchain_core.messages.utils import count_tokens_approximately
 
 load_dotenv()
 
 class PersistentChatbot:
-    def __init__(self, model_name: str = "llama-3.3-70b-versatile", max_tokens: int = 100):
+    def __init__(self, model_name: str = "openai/gpt-oss-120b", max_tokens: int = 2000):
         self.model = ChatGroq(
             model=model_name,
             groq_api_key=os.getenv("GROQ_API_KEY")
@@ -25,7 +26,7 @@ class PersistentChatbot:
         self.trimmer = trim_messages(
             max_tokens=max_tokens,
             strategy="last",
-            token_counter=self.model,
+            token_counter=count_tokens_approximately,
             include_system=True,
             allow_partial=False,
             start_on="human"

@@ -1,8 +1,10 @@
 import os
 import json
+import time
 import psycopg2
 import psycopg2.extras
 
+from collections import defaultdict, deque
 from jose import jwt, JWTError
 from passlib.context import CryptContext
 from datetime import datetime, timedelta
@@ -17,7 +19,9 @@ load_dotenv()
 # ─────────────────────────────────────────────
 # CONFIG
 # ─────────────────────────────────────────────
-SECRET_KEY = os.getenv("SECRET_KEY", "supersecretkey")
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("SECRET_KEY not set")
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_HOURS = 24
 
@@ -61,6 +65,29 @@ def verify_token(token: str):
         raise HTTPException(status_code=401, detail="Invalid token")
 
 # ─────────────────────────────────────────────
+# RATE LIMIT
+# ─────────────────────────────────────────────
+# shortcut: in-memory, per process and reset on restart; use Redis if running several instances
+_hits = defaultdict(deque)
+
+def rate_limit(key, limit: int, window: int = 60):
+    now = time.monotonic()
+    hits = _hits[key]
+    while hits and now - hits[0] >= window:
+        hits.popleft()
+    if len(hits) >= limit:
+        raise HTTPException(status_code=429, detail="Too many requests, try again in a minute")
+    hits.append(now)
+
+def limited(name: str, limit: int, daily: int = 500):
+    """Route dependency: requires a valid token and caps calls per user per minute."""
+    def check(credentials: HTTPAuthorizationCredentials = Depends(security)):
+        rate_limit((name, verify_token(credentials.credentials)), limit)
+        # daily cap across all users, so creating many accounts cannot drain API quotas
+        rate_limit((name, "everyone"), daily, 86400)
+    return Depends(check)
+
+# ─────────────────────────────────────────────
 # HELPER
 # ─────────────────────────────────────────────
 def get_next_milestone(roadmap):
@@ -97,6 +124,7 @@ router = APIRouter()
 # ── Signup ──────────────────────────────────
 @router.post("/signup")
 def signup(data: SignupRequest):
+    rate_limit("signup", 30, 3600)
     conn = get_db()
     cursor = conn.cursor()
 
@@ -134,6 +162,7 @@ def signup(data: SignupRequest):
 # ── Login ────────────────────────────────────
 @router.post("/login")
 def login(data: LoginRequest):
+    rate_limit(("login", data.email.lower()), 10)
     conn = get_db()
     cursor = conn.cursor()
 
@@ -252,6 +281,7 @@ def change_password(
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
     email = verify_token(credentials.credentials)
+    rate_limit(("change-password", email), 5)
 
     conn = get_db()
     cursor = conn.cursor()

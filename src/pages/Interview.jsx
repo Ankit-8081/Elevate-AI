@@ -31,6 +31,9 @@ const Badge = ({ children, variant = 'default' }) => {
 const formatText = (text) => {
   if (!text) return "";
   return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
     .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
     .replace(/\*(.*?)\*/g, "<em>$1</em>")
     .replace(/\n/g, "<br/>");
@@ -157,13 +160,14 @@ export default function InterviewSimulator() {
     try {
       const res = await fetch(`${API}/interview/start`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("token")}` },
         body: JSON.stringify({
           role: targetJob,
           difficulty: "Medium"
         })
       });
       const data = await res.json();
+      if (!res.ok) throw new Error(data.detail);
       setSessionId(data.session_id);
       setQuestion(data.question);
       setDifficulty(data.difficulty);
@@ -193,9 +197,15 @@ export default function InterviewSimulator() {
     
     const res = await fetch(`${API}/interview/submit`, {
       method: "POST",
+      headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
       body: formData
     });
     const data = await res.json();
+    if (!res.ok) {
+      alert(data.detail);
+      setIsAnalyzing(false);
+      return;
+    }
     setAnalysis(data.analysis);
     setVideoFeedback(data.video_feedback);
     setNextQuestion(data.next_question);

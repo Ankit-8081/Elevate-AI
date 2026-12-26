@@ -9,7 +9,7 @@ from langchain_core.messages import HumanMessage
 load_dotenv()
 
 llm = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash-lite",
+    model="gemini-3.5-flash-lite",
     api_key=os.getenv("GOOGLE_API_KEY"),
     temperature=0
 )

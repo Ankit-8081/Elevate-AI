@@ -31,7 +31,7 @@ class TopicValidation(BaseModel):
     reason: str = Field(..., description="A short reason why the topic was accepted or rejected.")
 
 class Roadmap:
-    def __init__(self, api_key: str | None = None, model_name: str = "llama-3.3-70b-versatile"):
+    def __init__(self, api_key: str | None = None, model_name: str = "openai/gpt-oss-120b"):
         actual_key = api_key if api_key is not None else os.getenv("GROQ_API_KEY")
         self.llm = ChatGroq(model=model_name, temperature=0)
         self.structured_llm = self.llm.with_structured_output(LearningRoadmap)
@@ -76,10 +76,11 @@ Rules:
 4. If the input is **already correct**, return it unchanged.
 5. Do NOT invent or expand the topic unnecessarily. Only correct spelling or obvious formatting.
 6. If the input is a **sentence, question, or unrelated phrase**, reject it.
+7. Common job abbreviations such as SDE, SRE or FDE (Forward Deployed Engineer) are valid: set is_technical = true and return the full role name.
 """
 )
         
-        llm = ChatGroq(model="llama-3.1-8b-instant",api_key=os.getenv("GROQ_API_KEY")) #using lighter model in less workforce step for less cost 
+        llm = ChatGroq(model="openai/gpt-oss-20b",api_key=os.getenv("GROQ_API_KEY")) #using lighter model in less workforce step for less cost 
         llm = llm.with_structured_output(TopicValidation)
         check = llm.invoke([
             ("system", system_msg),
