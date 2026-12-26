@@ -1,22 +1,24 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 
-import LandingPage from "./pages/landingpage";
-import Login from "./pages/Login";
-import Dashboard from "./pages/Dashboard";
-import ResumeAnalyzer from "./pages/ResumeAnalyzer";
-import Interview from "./pages/Interview";
-import FindJobs from "./pages/Find_jobs";
-import ResumeBuilder from "./pages/ResumeBuilder";
-import SkillRoadmap from "./pages/Roadmap";
-import ProfilePage from "./pages/profile";
-import LeaderboardPage from "./pages/leaderboard";
-import AboutPage from "./components/About";
-import LegalPage from "./components/Policy";
-import PlatformPage from "./components/Platform";
-import ElevateAIChat from "./pages/messages";
-import ElevateFeed from "./pages/feed";
-import SkillRoadmap2 from "./pages/Roadmap2";
+
+// each page downloads only when first opened
+const LandingPage = lazy(() => import("./pages/landingpage"));
+const Login = lazy(() => import("./pages/Login"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const ResumeAnalyzer = lazy(() => import("./pages/ResumeAnalyzer"));
+const Interview = lazy(() => import("./pages/Interview"));
+const FindJobs = lazy(() => import("./pages/Find_jobs"));
+const ResumeBuilder = lazy(() => import("./pages/ResumeBuilder"));
+const SkillRoadmap = lazy(() => import("./pages/Roadmap"));
+const ProfilePage = lazy(() => import("./pages/profile"));
+const LeaderboardPage = lazy(() => import("./pages/leaderboard"));
+const AboutPage = lazy(() => import("./components/About"));
+const LegalPage = lazy(() => import("./components/Policy"));
+const PlatformPage = lazy(() => import("./components/Platform"));
+const ElevateAIChat = lazy(() => import("./pages/messages"));
+const ElevateFeed = lazy(() => import("./pages/feed"));
+const SkillRoadmap2 = lazy(() => import("./pages/Roadmap2"));
 
 const ProtectedRoute = ({ children }) => {
   const user = localStorage.getItem("user");
@@ -32,6 +34,7 @@ const ProtectedRoute = ({ children }) => {
 
 function App() {
   return (
+    <Suspense fallback={<div className="min-h-screen bg-[#050b14]" />}>
     <Routes>
 
       <Route path="/" element={<LandingPage />} />
@@ -148,6 +151,7 @@ function App() {
       <Route path="*" element={<Navigate to="/" replace />} />
 
     </Routes>
+    </Suspense>
   );
 }
 

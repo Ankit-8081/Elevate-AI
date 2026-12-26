@@ -1,7 +1,6 @@
 from chatbot import PersistentChatbot
+from db import get_db
 import json
-import psycopg2
-import psycopg2.extras
 import os
 from dotenv import load_dotenv
 
@@ -14,11 +13,6 @@ def get_user_session(user_id: str):
     if user_id not in sessions:
         sessions[user_id] = bot.generate_session_id()
     return sessions[user_id]
-
-def get_db():
-    conn = psycopg2.connect(os.getenv("DATABASE_URL"))
-    conn.cursor_factory = psycopg2.extras.RealDictCursor
-    return conn
 
 def ask_bot(user_email: str, message: str):
     conn = get_db()

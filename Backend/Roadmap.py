@@ -1,5 +1,6 @@
 import os
 import json
+from concurrent.futures import ThreadPoolExecutor
 from typing import List , Literal
 from pydantic import BaseModel, Field 
 from dotenv import load_dotenv
@@ -148,14 +149,13 @@ Rules:
             "upper_limit": upper_limit
         })
         print("Fetching learning links via Tavily")
-        for category in ['basic', 'core', 'advanced']:
-            concepts = getattr(response,category)
-            for concept in concepts:
-                search_result = self.tavily.invoke({"query": concept.search_query})
-                if search_result.get("results"):
-                    concept.learning_link = search_result["results"][0]["url"]
-                else:
-                    concept.learning_link = None
+        def add_link(concept):
+            results = self.tavily.invoke({"query": concept.search_query}).get("results")
+            concept.learning_link = results[0]["url"] if results else None
+
+        concepts = [*response.basic, *response.core, *response.advanced]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(add_link, concepts))  # list() re-raises any lookup error
 
         return response.model_dump()
     
