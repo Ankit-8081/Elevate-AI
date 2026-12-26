@@ -196,7 +196,7 @@ const SkillRoadmap = () => {
         experience_level: experience,
         learning_style: learningStyle,
         upper_limit: 8,
-      });
+      }, { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
       const data = res.data;
       const formatted = [
         {

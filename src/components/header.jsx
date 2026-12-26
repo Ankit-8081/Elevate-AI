@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Search, Bell, User } from "lucide-react";
 import axios from "axios";
 
-const API = import.meta.env.VITE_API_URL;
+const API = import.meta.env.VITE_API_BASE_URL;
 
 const Header = () => {
 

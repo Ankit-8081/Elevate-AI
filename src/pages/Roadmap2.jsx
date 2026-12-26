@@ -339,7 +339,7 @@ const SkillRoadmap2 = () => {
 
           try {
             const res = await axios.post(`${API}/audio/process`, formData, {
-              headers: { "Content-Type": "multipart/form-data" },
+              headers: { "Content-Type": "multipart/form-data", Authorization: `Bearer ${localStorage.getItem("token")}` },
             });
 
             const detectedRole = res.data.transcription;
@@ -463,7 +463,7 @@ const SkillRoadmap2 = () => {
         learning_style: learningStyle,
         limit: 8,
         language: language,
-      });
+      }, { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
       const data = res.data;
       const stageTitles = [t.stage1, t.stage2, t.stage3];
       const formatted = [

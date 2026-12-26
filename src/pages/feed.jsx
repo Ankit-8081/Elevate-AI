@@ -54,7 +54,9 @@ const handleLike = async () => {
 };
 const fetchComments = async () => {
   try {
-    const res = await axios.get(`${API}/feed/comments/${post.id}`);
+    const res = await axios.get(`${API}/feed/comments/${post.id}`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+    });
     setComments(res.data.comments);
   } catch (err) {
     console.log(err);
@@ -142,7 +144,7 @@ const deleteComment = async (commentId) => {
 
   return (
  <div className={`rounded-2xl p-5 mb-6 backdrop-blur-md border transition-all group
-  ${post.author.email === user?.email
+  ${post.is_mine
     ? "bg-gradient-to-br from-indigo-600/20 to-cyan-500/10 border-indigo-400/40"
     : "bg-white/5 border-white/10 hover:border-white/20"
   }
@@ -173,7 +175,7 @@ const deleteComment = async (commentId) => {
         </div>
       </div>
       <div className="relative">
-  {user && post.author.email === user.email && (
+  {post.is_mine && (
   <MoreHorizontal 
     onClick={() => setShowMenu(!showMenu)}
     className="text-gray-500 cursor-pointer hover:text-white"
@@ -181,7 +183,7 @@ const deleteComment = async (commentId) => {
   />
 )}
 
-{showMenu && post.author.email === user?.email && (
+{showMenu && post.is_mine && (
   <div className="absolute right-0 mt-2 bg-[#111] border border-white/10 rounded-lg shadow-lg z-10">
     
     <button
@@ -274,7 +276,7 @@ const deleteComment = async (commentId) => {
       <b>{c.name}</b>: {c.comment}
     </div>
 
-    {c.user_email === user?.email && (
+    {c.is_mine && (
   <button 
     onClick={() => deleteComment(c.id)}
     className="text-red-400 text-xs hover:underline"

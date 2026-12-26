@@ -17,7 +17,7 @@ class ATSOutput(BaseModel):
     decision: str = Field(..., description="Either 'Proceed', 'Review', or 'Reject'")
 
 
-model = ChatGroq(model="llama-3.1-8b-instant", temperature=0.7 , api_key=os.getenv("GROQ_API_KEY"))
+model = ChatGroq(model="openai/gpt-oss-20b", temperature=0.7 , api_key=os.getenv("GROQ_API_KEY"))
 structured_llm = model.with_structured_output(ATSOutput)
 
 system_prompt = """You are an expert Technical Recruiter and ATS (Applicant Tracking System) Analyzer. Your role is to perform a high-precision comparison between a Job Description (JD) and a Candidate Resume.

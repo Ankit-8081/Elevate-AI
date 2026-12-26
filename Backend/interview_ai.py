@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage
 load_dotenv()
 
 model = ChatGroq(
-    model="llama-3.3-70b-versatile",
+    model="openai/gpt-oss-120b",
     groq_api_key=os.getenv("GROQ_API_KEY")
 )
 
@@ -74,7 +74,7 @@ def evaluate_answer(question, answer):
 
     text = response.content
 
-    score_match = re.search(r"Score:\s*(\d+)", text)
+    score_match = re.search(r"Score\W*(\d+)", text)
 
     score = int(score_match.group(1)) if score_match else 50
 
@@ -85,7 +85,7 @@ def evaluate_answer(question, answer):
 
 
 vision_llm = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     api_key=os.getenv("GOOGLE_API_KEY"),
     temperature=0
 )
@@ -159,4 +159,4 @@ Suggestions:
 
     response = vision_llm.invoke([message])
 
-    return response.content
+    return response.text

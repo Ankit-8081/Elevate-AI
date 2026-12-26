@@ -36,7 +36,7 @@ const Input = ({ label, required, ...props }) => (
     )}
     <input
       {...props}
-      className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/30 focus:outline-none focus:border-white/30 focus:bg-white/10 transition-all"
+      className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/30 focus:outline-none focus:border-white/30 focus:bg-white/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
     />
   </div>
 );
@@ -81,13 +81,15 @@ export default function ResumeBuilder() {
 const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactInfo.email);
 const phoneValid = /^[0-9]{10,15}$/.test(contactInfo.phone);
 
+const SCORE_MAX = { CGPA: 10, GPA: 5, Percentage: 100 };
+
 const educationValid = education.every(
   edu =>
     edu.degree &&
     edu.institution &&
     edu.startYear &&
-    edu.endYear &&
-    (!edu.gpa || (edu.gpa >= 0 && edu.gpa <= 10))
+    (edu.pursuing || (edu.endYear && edu.gpa !== '')) &&
+    (!edu.gpa || (edu.gpa >= 0 && edu.gpa <= SCORE_MAX[edu.gpaType || 'CGPA']))
 );
 
 const isResumeValid =
@@ -145,7 +147,7 @@ const handleCompile = async () => {
     skills,
     experience,
     projects,
-    education,
+    education: education.map(e => e.pursuing ? { ...e, endYear: 'Present' } : e),
     certifications,
     achievements,
     languages
@@ -213,7 +215,7 @@ const handleCompile = async () => {
       skills,
       experience,
       projects,
-      education,
+      education: education.map(e => e.pursuing ? { ...e, endYear: 'Present' } : e),
       certifications,
       achievements,
       languages,
@@ -441,7 +443,7 @@ const handleCompile = async () => {
                     {education.map((edu, index) => (
                       <div key={index} className="p-4 border border-white/10 rounded-xl space-y-3 bg-white/[0.02] relative group">
                         <button onClick={() => removeArrayItem(setEducation, index)} className="absolute top-3 right-3 text-white/40 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"><X size={16} /></button>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                           <Input required label="Degree" value={edu.degree} onChange={e => updateArrayItem(setEducation, index, 'degree', e.target.value)} />
 
 <Input required label="Institution" value={edu.institution} onChange={e => updateArrayItem(setEducation, index, 'institution', e.target.value)} />
@@ -457,7 +459,8 @@ const handleCompile = async () => {
 />
 
 <Input
-  required
+  required={!edu.pursuing}
+  disabled={edu.pursuing}
   label="End Year"
   type="date"
   min={edu.startYear}
@@ -466,17 +469,45 @@ const handleCompile = async () => {
     updateArrayItem(setEducation, index, 'endYear', e.target.value)
   }
 />
- <Input
-  required
-  label="CPI"
+<label className="flex items-center gap-2 text-sm text-white/70 cursor-pointer">
+  <input
+    type="checkbox"
+    checked={!!edu.pursuing}
+    onChange={e => {
+      updateArrayItem(setEducation, index, 'pursuing', e.target.checked);
+      if (e.target.checked) updateArrayItem(setEducation, index, 'endYear', '');
+    }}
+  />
+  Pursuing
+</label>
+
+<div className="flex flex-col gap-1.5">
+  <label className="text-xs font-medium text-white/60">Score type</label>
+  <select
+    aria-label="Score type"
+    value={edu.gpaType || 'CGPA'}
+    onChange={e => {
+      updateArrayItem(setEducation, index, 'gpaType', e.target.value);
+      updateArrayItem(setEducation, index, 'gpa', '');
+    }}
+    className="bg-[#0d1420] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-white/30"
+  >
+    {Object.keys(SCORE_MAX).map(type => <option key={type}>{type}</option>)}
+  </select>
+</div>
+
+<Input
+  required={!edu.pursuing}
+  label={`${edu.gpaType || 'CGPA'} (max ${SCORE_MAX[edu.gpaType || 'CGPA']})`}
   type="number"
   min="0"
-  max="10"
+  max={SCORE_MAX[edu.gpaType || 'CGPA']}
   step="0.01"
   value={edu.gpa}
   onChange={e => {
-    const value = parseFloat(e.target.value);
-    if (value >= 0 && value <= 10) {
+    // keep the raw text so it can be edited and cleared
+    const value = e.target.value;
+    if (value === '' || (value >= 0 && value <= SCORE_MAX[edu.gpaType || 'CGPA'])) {
       updateArrayItem(setEducation, index, 'gpa', value);
     }
   }}
@@ -484,7 +515,7 @@ const handleCompile = async () => {
                         </div>
                       </div>
                     ))}
-                    <button onClick={() => addArrayItem(setEducation, { degree: '', institution: '', startYear: '', endYear: '', gpa: '' })} className="w-full py-3 border border-dashed border-white/20 rounded-xl text-white/50 hover:text-white hover:border-white/40 hover:bg-white/5 transition-all flex items-center justify-center gap-2 text-sm font-medium"><Plus size={16} /> Add Education</button>
+                    <button onClick={() => addArrayItem(setEducation, { degree: '', institution: '', startYear: '', endYear: '', gpaType: 'CGPA', gpa: '' })} className="w-full py-3 border border-dashed border-white/20 rounded-xl text-white/50 hover:text-white hover:border-white/40 hover:bg-white/5 transition-all flex items-center justify-center gap-2 text-sm font-medium"><Plus size={16} /> Add Education</button>
                   </div>
                 </Card>
 
@@ -583,6 +614,7 @@ const handleCompile = async () => {
                   <div className="flex-1 overflow-auto custom-scrollbar p-4 md:p-8 flex justify-center items-start bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.03),transparent_80%)]">
                    <iframe
   title="resume-preview"
+  sandbox=""
   className="w-full max-w-[800px] h-[29.7cm] bg-white shadow-2xl border-0"
   srcDoc={`
     <html>

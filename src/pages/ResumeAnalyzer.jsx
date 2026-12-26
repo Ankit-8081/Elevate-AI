@@ -170,9 +170,9 @@ export default function ResumeDashboard() {
                     />
                   </div>
                   <button
-                    disabled={!file}
+                    disabled={!file || !targetJob.trim()}
                     onClick={onUpload}
-                    className={`w-full py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all ${file
+                    className={`w-full py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all ${file && targetJob.trim()
                       ? 'bg-cyan-500 text-[#050b14] hover:bg-cyan-400 shadow-xl shadow-cyan-500/20 active:scale-[0.98]'
                       : 'bg-white/5 text-slate-500 cursor-not-allowed'
                       }`}

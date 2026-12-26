@@ -22,6 +22,7 @@ from fastapi import FastAPI, HTTPException, Depends, UploadFile, File, Form
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 from dotenv import load_dotenv
 
@@ -40,6 +41,7 @@ from auth import (
     security,
     get_db,
     get_next_milestone,
+    limited,
 )
 
 load_dotenv()
@@ -62,7 +64,6 @@ app = FastAPI()
 roadmap_engine = Roadmap()
 
 app.mount("/images", StaticFiles(directory=PROFILE_DIR), name="images")
-app.mount("/resume-files", StaticFiles(directory=RESUME_DIR), name="resume-files")
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 app.add_middleware(
@@ -77,13 +78,33 @@ app.add_middleware(
 app.include_router(auth_router)
 
 # ─────────────────────────────────────────────
+# UPLOADS
+# ─────────────────────────────────────────────
+IMAGE_TYPES = {"png", "jpg", "jpeg", "gif", "webp"}
+RESUME_TYPES = {"pdf", "doc", "docx"}
+MB = 1024 * 1024
+
+async def read_limited(file: UploadFile, max_mb: int) -> bytes:
+    data = await file.read(max_mb * MB + 1)
+    if len(data) > max_mb * MB:
+        raise HTTPException(status_code=400, detail=f"File too large (max {max_mb}MB)")
+    return data
+
+async def read_upload(file: UploadFile, allowed: set, max_mb: int = 5):
+    # The extension decides how StaticFiles serves it, so only allow known-safe ones
+    ext = os.path.splitext(file.filename or "")[1].lower().lstrip(".")
+    if ext not in allowed:
+        raise HTTPException(status_code=400, detail=f"Allowed file types: {', '.join(sorted(allowed))}")
+    return ext, await read_limited(file, max_mb)
+
+# ─────────────────────────────────────────────
 # AI / LLM SETUP
 # ─────────────────────────────────────────────
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 if not GOOGLE_API_KEY:
     raise Exception("GOOGLE_API_KEY not set")
 
-llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", api_key=GOOGLE_API_KEY, temperature=0)
+llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", api_key=GOOGLE_API_KEY, temperature=0)
 
 asr_pipeline = None
 
@@ -278,7 +299,7 @@ def translate_text(text, target_lang):
     if target_lang == "en":
         return text
     message = HumanMessage(content=f"Translate the following text into {target_lang}.\n\nText:\n{text}\n\nRules:\n- Keep technical meaning accurate\n- Do not translate URLs\n- Keep concise")
-    return llm.invoke([message]).content
+    return llm.invoke([message]).text
 
 def transcribe_audio(file_path, language=None):
     pipe = get_asr_pipeline()
@@ -290,11 +311,11 @@ def transcribe_audio(file_path, language=None):
 # ─────────────────────────────────────────────
 
 # ── Audio ────────────────────────────────────
-@app.post("/audio/process")
+@app.post("/audio/process", dependencies=[limited("/audio/process", 10)])
 async def process_audio(file: UploadFile = File(...), language: str = Form(...)):
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp:
-            content = await file.read()
+            content = await read_limited(file, 10)
             tmp.write(content)
             path = tmp.name
 
@@ -302,8 +323,11 @@ async def process_audio(file: UploadFile = File(...), language: str = Form(...))
         os.remove(path)
 
         return {"original_language": language, "transcription": transcription}
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Something went wrong on the server")
 
 
 # ── Dashboard ─────────────────────────────────
@@ -314,7 +338,7 @@ def dashboard(credentials: HTTPAuthorizationCredentials = Depends(security)):
 
 
 # ── Roadmap ───────────────────────────────────
-@app.post("/roadmap")
+@app.post("/roadmap", dependencies=[limited("/roadmap", 5)])
 def generate_roadmap(data: RoadmapRequest):
     try:
         roadmap = roadmap_engine.get_roadmap(
@@ -340,7 +364,7 @@ def generate_roadmap(data: RoadmapRequest):
         return roadmap
     except Exception as e:
         traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Something went wrong on the server")
 
 
 @app.get("/roadmap/user")
@@ -403,11 +427,11 @@ async def upload_profile_image(
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
     email = verify_token(credentials.credentials)
-    ext = file.filename.split(".")[-1]
+    ext, data = await read_upload(file, IMAGE_TYPES)
     filename = f"{uuid.uuid4()}.{ext}"
     path = os.path.join(PROFILE_DIR, filename)
     with open(path, "wb") as f:
-        f.write(await file.read())
+        f.write(data)
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("UPDATE users SET profile_image=%s WHERE email=%s", (f"/images/{filename}", email))
@@ -422,11 +446,11 @@ async def upload_cover_image(
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
     email = verify_token(credentials.credentials)
-    ext = file.filename.split(".")[-1]
+    ext, data = await read_upload(file, IMAGE_TYPES)
     filename = f"{uuid.uuid4()}.{ext}"
     path = os.path.join(PROFILE_DIR, filename)
     with open(path, "wb") as f:
-        f.write(await file.read())
+        f.write(data)
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("UPDATE users SET cover_image=%s WHERE email=%s", (f"/images/{filename}", email))
@@ -441,11 +465,11 @@ async def upload_resume(
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
     email = verify_token(credentials.credentials)
-    ext = file.filename.split(".")[-1]
+    ext, data = await read_upload(file, RESUME_TYPES)
     filename = f"{uuid.uuid4()}.{ext}"
     path = os.path.join(RESUME_DIR, filename)
     with open(path, "wb") as f:
-        f.write(await file.read())
+        f.write(data)
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("UPDATE users SET resume=%s WHERE email=%s", (f"/resume-files/{filename}", email))
@@ -454,8 +478,22 @@ async def upload_resume(
     return {"resume": f"/resume-files/{filename}"}
 
 
+@app.get("/resume-files/{filename}")
+def get_resume_file(filename: str, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    email = verify_token(credentials.credentials)
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT resume FROM users WHERE email=%s", (email,))
+    row = cursor.fetchone()
+    conn.close()
+    path = os.path.join(RESUME_DIR, filename)
+    if not row or row["resume"] != f"/resume-files/{filename}" or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Resume not found")
+    return FileResponse(path, filename=filename)
+
+
 # ── Resume ────────────────────────────────────
-@app.post("/upload-resume")
+@app.post("/upload-resume", dependencies=[limited("/upload-resume", 5)])
 async def analyze_uploaded_resume(
     file: UploadFile = File(...),
     target_job: str = Form(...),
@@ -463,13 +501,7 @@ async def analyze_uploaded_resume(
 ):
     try:
         email = verify_token(credentials.credentials)
-        os.makedirs("uploads", exist_ok=True)
-        file_ext = file.filename.split(".")[-1]
-        unique_name = f"{uuid.uuid4()}.{file_ext}"
-        file_path = os.path.join("uploads", unique_name)
-        contents = await file.read()
-        with open(file_path, "wb") as f:
-            f.write(contents)
+        file_ext, contents = await read_upload(file, RESUME_TYPES)
 
         report = await analyze_resume(contents, target_job)
         best_job = predict_best_job_role(report["skills"], report["projects"], report["certifications"])
@@ -488,8 +520,6 @@ async def analyze_uploaded_resume(
         conn.close()
 
         return {
-            "filename": unique_name,
-            "file_path": file_path,
             "ats_score": report["score"],
             "market_readiness": report["market_readiness"],
             "strengths": report["key_strengths"],
@@ -501,31 +531,35 @@ async def analyze_uploaded_resume(
             "job_confidence": best_job["confidence"],
             "job_reasoning": best_job["reasoning"],
         }
+    except HTTPException:
+        raise
     except Exception as e:
         traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Something went wrong on the server")
 
 
-@app.post("/resume/generate")
+@app.post("/resume/generate", dependencies=[limited("/resume/generate", 10)])
 def generate_resume_api(
     data: ResumeGenerateRequest,
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
     try:
-        verify_token(credentials.credentials)
-        html_resume = generate_resume(session_id=data.session_id, resume_data=data.resume_data)
+        email = verify_token(credentials.credentials)
+        html_resume = generate_resume(session_id=email, resume_data=data.resume_data)
         return {"html": html_resume}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Something went wrong on the server")
 
 
 # ── Jobs ──────────────────────────────────────
-@app.post("/jobs/search")
+@app.post("/jobs/search", dependencies=[limited("/jobs/search", 5)])
 def search_jobs(data: JobSearchRequest):
     results = []
     try:
         if "linkedin" in data.sources:
-            for j in LinkedInScraper().fetch_jobs(data.query, data.location) or []:
+            found = LinkedInScraper().fetch_jobs(data.query, data.location)
+            for j in found if isinstance(found, list) else []:
                 j["source"] = "LinkedIn"
                 results.append(j)
         if "naukri" in data.sources:
@@ -535,11 +569,13 @@ def search_jobs(data: JobSearchRequest):
                     j["source"] = "Naukri"
                     results.append(j)
         if "web" in data.sources:
-            for j in SerpApiScraper().fetch_jobs(data.query, data.location) or []:
+            found = SerpApiScraper().fetch_jobs(data.query, data.location)
+            for j in found if isinstance(found, list) else []:
                 j["source"] = "Web"
                 results.append(j)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Something went wrong on the server")
     return {"jobs": results}
 
 
@@ -560,7 +596,7 @@ def get_best_job(credentials: HTTPAuthorizationCredentials = Depends(security)):
 
 
 # ── AI Chat ───────────────────────────────────
-@app.post("/ai/chat")
+@app.post("/ai/chat", dependencies=[limited("/ai/chat", 20)])
 def chat_ai(data: ChatRequest, credentials: HTTPAuthorizationCredentials = Depends(security)):
     email = verify_token(credentials.credentials)
     start = time.time()
@@ -604,7 +640,7 @@ def get_chat_history(credentials: HTTPAuthorizationCredentials = Depends(securit
 # ── Interview ─────────────────────────────────
 INTERVIEW_SESSIONS = {}
 
-@app.post("/interview/start")
+@app.post("/interview/start", dependencies=[limited("/interview/start", 10)])
 def start_interview(data: InterviewStart):
     session_id = str(uuid.uuid4())
     question = generate_question(role=data.role, difficulty=data.difficulty)
@@ -615,7 +651,7 @@ def start_interview(data: InterviewStart):
     return {"session_id": session_id, "question": question, "difficulty": data.difficulty, "question_number": 1}
 
 
-@app.post("/interview/submit")
+@app.post("/interview/submit", dependencies=[limited("/interview/submit", 10)])
 async def submit_answer(
     session_id: str = Form(...),
     answer: str = Form(...),
@@ -630,7 +666,7 @@ async def submit_answer(
     score = result["score"]
 
     next_difficulty = "Hard" if score > 80 else "Easy" if score < 40 else "Medium"
-    video_feedback = analyze_video(await video.read()) if video else None
+    video_feedback = analyze_video(await read_limited(video, 50)) if video else None
 
     session["answers"].append(answer)
     next_question = generate_question(role=session["role"], difficulty=next_difficulty)
@@ -684,8 +720,8 @@ def update_streak(credentials: HTTPAuthorizationCredentials = Depends(security))
 def get_stats():
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) FROM users")
-    total_users = cursor.fetchone()[0]
+    cursor.execute("SELECT COUNT(*) AS n FROM users")
+    total_users = cursor.fetchone()["n"]
     cursor.execute("SELECT projects, skills FROM users")
     rows = cursor.fetchall()
     total_projects = sum(len(json.loads(r["projects"])) for r in rows if r["projects"])
@@ -736,15 +772,15 @@ def get_user_profile(user_id: int, credentials: HTTPAuthorizationCredentials = D
         "id": user["id"],
         "name": user["name"],
         "username": user["username"],
-        "email": user["email"],
-        "phone": user["phone"],
+        "email": user["email"] if current_user_id == user_id else None,
+        "phone": user["phone"] if current_user_id == user_id else None,
         "bio": user["bio"],
         "linkedin": user["linkedin"],
         "current_role": user["current_role"],
         "target_role": user["target_role"],
         "profile_image": user["profile_image"],
         "cover_image": user["cover_image"],
-        "resume": user["resume"],
+        "resume": user["resume"] if current_user_id == user_id else None,
         "professional_links": json.loads(user["professional_links"]) if user["professional_links"] else [],
         "market_readiness": user["market_readiness"],
         "skills": json.loads(user["skills"]) if user["skills"] else [],
@@ -922,11 +958,11 @@ async def create_post(
     email = verify_token(credentials.credentials)
     image_path = None
     if file:
-        ext = file.filename.split(".")[-1]
+        ext, data = await read_upload(file, IMAGE_TYPES)
         filename = f"{uuid.uuid4()}.{ext}"
         path = os.path.join("uploads", filename)
         with open(path, "wb") as f:
-            f.write(await file.read())
+            f.write(data)
         image_path = f"/uploads/{filename}"
     conn = get_db()
     cursor = conn.cursor()
@@ -948,17 +984,18 @@ def get_feed(credentials: HTTPAuthorizationCredentials = Depends(security)):
     posts = cursor.fetchall()
     result = []
     for p in posts:
-        cursor.execute("SELECT COUNT(*) FROM post_likes WHERE post_id=%s", (p["id"],))
-        likes = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) AS n FROM post_likes WHERE post_id=%s", (p["id"],))
+        likes = cursor.fetchone()["n"]
         cursor.execute("SELECT 1 FROM post_likes WHERE post_id=%s AND user_email=%s", (p["id"], email))
         liked = cursor.fetchone() is not None
-        cursor.execute("SELECT COUNT(*) FROM post_comments WHERE post_id=%s", (p["id"],))
-        comments = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) AS n FROM post_comments WHERE post_id=%s", (p["id"],))
+        comments = cursor.fetchone()["n"]
         result.append({
             "id": p["id"], "content": p["content"], "image": p["image"],
             "type": p["type"], "tags": json.loads(p["tags"]) if p["tags"] else [],
             "created_at": p["created_at"], "likes": likes, "liked": liked, "comments": comments,
-            "author": {"name": p["name"], "avatar": p["profile_image"] or "👤", "email": p["user_email"]},
+            "author": {"name": p["name"], "avatar": p["profile_image"] or "👤"},
+            "is_mine": p["user_email"] == email,
         })
     conn.close()
     return {"posts": result}
@@ -976,8 +1013,8 @@ def like_post(post_id: int, credentials: HTTPAuthorizationCredentials = Depends(
     else:
         cursor.execute("INSERT INTO post_likes (post_id, user_email) VALUES (%s, %s)", (post_id, email))
         liked = True
-    cursor.execute("SELECT COUNT(*) FROM post_likes WHERE post_id=%s", (post_id,))
-    likes = cursor.fetchone()[0]
+    cursor.execute("SELECT COUNT(*) AS n FROM post_likes WHERE post_id=%s", (post_id,))
+    likes = cursor.fetchone()["n"]
     conn.commit()
     conn.close()
     return {"liked": liked, "likes": likes}
@@ -1037,8 +1074,9 @@ def delete_post(post_id: int, credentials: HTTPAuthorizationCredentials = Depend
     return {"message": "Post deleted"}
 
 
-@app.get("/feed/comments/{post_id}")
-def get_comments(post_id: int):
+@app.get("/feed/comments/{post_id}", dependencies=[limited("comments", 60, 20000)])
+def get_comments(post_id: int, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    email = verify_token(credentials.credentials)
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute(
@@ -1047,7 +1085,10 @@ def get_comments(post_id: int):
     )
     comments = cursor.fetchall()
     conn.close()
-    return {"comments": [dict(c) for c in comments]}
+    return {"comments": [
+        {**{k: v for k, v in c.items() if k != "user_email"}, "is_mine": c["user_email"] == email}
+        for c in comments
+    ]}
 
 
 # ── Messages ──────────────────────────────────
@@ -1092,9 +1133,7 @@ async def send_message(
 
     file_url = file_type = file_name = None
     if file:
-        contents = await file.read()
-        if len(contents) > 10 * 1024 * 1024:
-            raise HTTPException(status_code=400, detail="File too large (max 10MB)")
+        contents = await read_limited(file, 10)
         allowed = ["image/png", "image/jpeg", "image/jpg", "application/pdf", "video/mp4", "audio/mpeg"]
         if file.content_type not in allowed:
             raise HTTPException(status_code=400, detail="Unsupported file type")
@@ -1144,8 +1183,8 @@ def get_inbox(credentials: HTTPAuthorizationCredentials = Depends(security)):
         last_msg = cursor.fetchone()
         if not last_msg:
             continue
-        cursor.execute("SELECT COUNT(*) FROM direct_messages WHERE sender_id=%s AND receiver_id=%s AND is_read=0", (other_id, user_id))
-        unread_count = cursor.fetchone()[0]
+        cursor.execute("SELECT COUNT(*) AS n FROM direct_messages WHERE sender_id=%s AND receiver_id=%s AND is_read=0", (other_id, user_id))
+        unread_count = cursor.fetchone()["n"]
         conversations.append({
             "user_id": user_data["id"], "name": user_data["name"],
             "profile_image": user_data["profile_image"] or "",

@@ -348,6 +348,23 @@ const ProfilePage = () => {
     }
   };
 
+  const downloadResume = async () => {
+    try {
+      const res = await axios.get(`${API}${resume}`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        responseType: "blob",
+      });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(res.data);
+      link.download = resume.split("/").pop();
+      link.click();
+      URL.revokeObjectURL(link.href);
+    } catch (err) {
+      console.error(err);
+      alert("Could not download the resume");
+    }
+  };
+
   const handleFileChange = (e, type) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -474,9 +491,9 @@ const ProfilePage = () => {
                     <div className="flex flex-col items-center gap-2">
                       <p className="text-sm text-green-400 font-semibold">Uploaded: {resume.split("/").pop()}</p>
                       <div className="flex gap-3 mt-2">
-                        <a href={`${API}${resume}`} target="_blank" className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs rounded-lg transition">
+                        <button type="button" onClick={(e) => { e.stopPropagation(); downloadResume(); }} className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs rounded-lg transition">
                           Download
-                        </a>
+                        </button>
                         <button
                           onClick={(e) => { e.stopPropagation(); setResume(null); resumeInputRef.current.click(); }}
                           className="px-4 py-1.5 bg-white/10 hover:bg-white/20 text-xs rounded-lg transition"
