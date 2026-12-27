@@ -28,7 +28,8 @@ from dotenv import load_dotenv
 import storage
 import presence
 from Roadmap import Roadmap
-from interview_ai import generate_question, evaluate_answer, analyze_video
+from interview_ai import generate_question, evaluate_answer, analyze_video, transcribe
+from groq import RateLimitError
 from models import InterviewStart
 from chatbot_service import ask_bot
 from web_scraping import LinkedInScraper, NaukriScraper, SerpApiScraper
@@ -94,21 +95,6 @@ if not GOOGLE_API_KEY:
     raise Exception("GOOGLE_API_KEY not set")
 
 llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", api_key=GOOGLE_API_KEY, temperature=0)
-
-asr_pipeline = None
-
-def get_asr_pipeline():
-    global asr_pipeline
-    if asr_pipeline is None:
-        print("🚀 Loading Whisper model...")
-        import torch
-        from transformers import pipeline
-        asr_pipeline = pipeline(
-            "automatic-speech-recognition",
-            model="openai/whisper-small",
-            device=0 if torch.cuda.is_available() else -1,
-        )
-    return asr_pipeline
 
 # ─────────────────────────────────────────────
 # PYDANTIC MODELS
@@ -314,33 +300,27 @@ def translate_text(text, target_lang):
     message = HumanMessage(content=f"Translate the following text into {target_lang}.\n\nText:\n{text}\n\nRules:\n- Keep technical meaning accurate\n- Do not translate URLs\n- Keep concise")
     return llm.invoke([message]).text
 
-def transcribe_audio(file_path, language=None):
-    pipe = get_asr_pipeline()
-    result = pipe(file_path, generate_kwargs={"task": "transcribe", "max_new_tokens": 200})
-    return result["text"]
-
 # ─────────────────────────────────────────────
 # ROUTES
 # ─────────────────────────────────────────────
 
 # ── Audio ────────────────────────────────────
+VOICE_LIMIT = "Voice limit reached for now. Please type instead."
+
+def speech_to_text(data: bytes, content_type: str, language: str = None) -> str:
+    try:
+        return transcribe(data, content_type, language)
+    except RateLimitError:
+        raise HTTPException(status_code=429, detail=VOICE_LIMIT)
+    except Exception:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Could not convert your speech. Please try again or type.")
+
 @app.post("/audio/process", dependencies=[limited("/audio/process", 10)])
 async def process_audio(file: UploadFile = File(...), language: str = Form(...)):
-    try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp:
-            content = await read_limited(file, 10)
-            tmp.write(content)
-            path = tmp.name
-
-        transcription = await asyncio.to_thread(transcribe_audio, path, language)
-        os.remove(path)
-
-        return {"original_language": language, "transcription": transcription}
-    except HTTPException:
-        raise
-    except Exception as e:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail="Something went wrong on the server")
+    data = await read_limited(file, 10)
+    transcription = await asyncio.to_thread(speech_to_text, data, file.content_type, language)
+    return {"original_language": language, "transcription": transcription}
 
 
 # ── Dashboard ─────────────────────────────────
@@ -719,45 +699,85 @@ def delete_chat(chat_id: int, credentials: HTTPAuthorizationCredentials = Depend
 
 # ── Interview ─────────────────────────────────
 INTERVIEW_SESSIONS = {}
+INTERVIEW_LENGTH = 5
+
+AI_LIMIT = "The AI's usage limit is reached for now. Please try again later."
 
 @app.post("/interview/start", dependencies=[limited("/interview/start", 10)])
 def start_interview(data: InterviewStart):
     session_id = str(uuid.uuid4())
-    question = generate_question(role=data.role, difficulty=data.difficulty)
+    try:
+        question = generate_question(role=data.role, difficulty=data.difficulty)
+    except RateLimitError:
+        raise HTTPException(status_code=429, detail=AI_LIMIT)
     INTERVIEW_SESSIONS[session_id] = {
         "role": data.role, "difficulty": data.difficulty,
-        "question_number": 1, "questions": [question], "answers": [],
+        "question_number": 1, "questions": [question], "answers": [], "scores": [],
     }
     return {"session_id": session_id, "question": question, "difficulty": data.difficulty, "question_number": 1}
 
 
+@app.post("/interview/transcribe", dependencies=[limited("/interview/transcribe", 10)])
+def transcribe_answer(audio: UploadFile = File(...)):
+    data = audio.file.read(10 * MB + 1)
+    if len(data) > 10 * MB:
+        raise HTTPException(status_code=400, detail="Recording too large (max 10MB)")
+    return {"text": speech_to_text(data, audio.content_type)}
+
+
+# plain def: FastAPI runs it in a thread, so one slow evaluation doesn't freeze everyone else
 @app.post("/interview/submit", dependencies=[limited("/interview/submit", 10)])
-async def submit_answer(
+def submit_answer(
     session_id: str = Form(...),
-    answer: str = Form(...),
+    answer: str = Form(..., max_length=8000),
     video: UploadFile = File(None),
 ):
-    if session_id not in INTERVIEW_SESSIONS:
-        raise HTTPException(status_code=404, detail="Session not found")
+    session = INTERVIEW_SESSIONS.get(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="This interview expired. Please start again.")
 
-    session = INTERVIEW_SESSIONS[session_id]
-    question = session["questions"][-1]
-    result = evaluate_answer(question, answer)
-    score = result["score"]
+    number = session["question_number"]
+    last = number >= INTERVIEW_LENGTH
+    # shortcut: long answers are cut in the review to stay within the model's per-minute token limit
+    history = "\n\n".join(
+        f"Q: {q}\nA: {a[:600]}\nScore: {sc}/100"
+        for q, a, sc in zip(session["questions"], session["answers"], session["scores"])
+    ) if last else None
+    try:
+        result = evaluate_answer(session["role"], session["questions"][-1], answer,
+                                 asked=None if last else session["questions"], history=history)
+        next_question = result["next_question"]
+        score = result["score"]
+        next_difficulty = "Hard" if score > 80 else "Easy" if score < 40 else "Medium"
+        if not last and not next_question:  # the model skipped the marker
+            next_question = generate_question(role=session["role"], difficulty=next_difficulty)
+    except RateLimitError:
+        raise HTTPException(status_code=429, detail=AI_LIMIT)
 
-    next_difficulty = "Hard" if score > 80 else "Easy" if score < 40 else "Medium"
-    video_feedback = analyze_video(await read_limited(video, 50)) if video else None
+    # body language is a bonus: if it fails, the answer is still scored
+    video_feedback = None
+    if video:
+        data = video.file.read(50 * MB + 1)
+        if 0 < len(data) <= 50 * MB:
+            try:
+                video_feedback = analyze_video(data)
+            except Exception:
+                traceback.print_exc()
+                video_feedback = "**Video feedback**\nNot available for this answer."
 
     session["answers"].append(answer)
-    next_question = generate_question(role=session["role"], difficulty=next_difficulty)
-    session["difficulty"] = next_difficulty
-    session["questions"].append(next_question)
-    session["question_number"] += 1
+    session["scores"].append(score)
+    if not last:
+        session["difficulty"] = next_difficulty
+        session["questions"].append(next_question)
+        session["question_number"] += 1
 
     return {
         "analysis": result["analysis"],
+        "score": score,
         "video_feedback": video_feedback,
-        "next_question": next_question,
+        "next_question": None if last else next_question,
+        "overall": result["overall"] if last else None,
         "difficulty": next_difficulty,
         "question_number": session["question_number"],
     }

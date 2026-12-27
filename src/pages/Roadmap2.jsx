@@ -319,9 +319,7 @@ const SkillRoadmap2 = () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
-        mediaRecorderRef.current = new MediaRecorder(stream, {
-          mimeType: "audio/webm"
-        });
+        mediaRecorderRef.current = new MediaRecorder(stream);
         audioChunksRef.current = [];
 
         mediaRecorderRef.current.ondataavailable = (e) => {
@@ -329,7 +327,7 @@ const SkillRoadmap2 = () => {
         };
 
         mediaRecorderRef.current.onstop = async () => {
-          const audioBlob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+          const audioBlob = new Blob(audioChunksRef.current, { type: mediaRecorderRef.current.mimeType });
 
           const selectedLang = LANGUAGES.find(l => l.code === language);
 
