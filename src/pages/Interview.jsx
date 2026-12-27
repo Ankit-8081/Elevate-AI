@@ -4,7 +4,8 @@ import {
   Video,
   VideoOff,
   Sparkles,
-  Clock,
+  Mic,
+  Square,
   ChevronRight,
   Lightbulb,
   RotateCcw,
@@ -12,7 +13,7 @@ import {
   Search
 } from 'lucide-react';
 import Sidebar from '../components/sidebar';
-import Header from '../components/header';
+import Reply from '../components/Reply';
 
 const API = import.meta.env.VITE_API_BASE_URL;
 const Badge = ({ children, variant = 'default' }) => {
@@ -28,17 +29,6 @@ const Badge = ({ children, variant = 'default' }) => {
   );
 };
 
-const formatText = (text) => {
-  if (!text) return "";
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*(.*?)\*/g, "<em>$1</em>")
-    .replace(/\n/g, "<br/>");
-};
-
 const GlassCard = ({ children, className = "", style = {} }) => (
   <div 
     style={style}
@@ -48,32 +38,33 @@ const GlassCard = ({ children, className = "", style = {} }) => (
   </div>
 );
 
-const WebcamPreview = ({ videoStreamRef, startRecording }) => {
+const WebcamPreview = ({ onStream }) => {
   const videoRef = useRef(null);
   const [isCameraOn, setIsCameraOn] = useState(true);
   useEffect(() => {
     let stream = null;
+    let closed = false;
     if (isCameraOn) {
-      navigator.mediaDevices.getUserMedia({ video: isCameraOn })
+      navigator.mediaDevices?.getUserMedia({ video: true })
         .then(s => {
+          if (closed) return s.getTracks().forEach(track => track.stop()); // left the page meanwhile
           stream = s;
-          videoStreamRef.current = s;
           if (videoRef.current) videoRef.current.srcObject = s;
-          startRecording();
+          onStream(s);
         })
         .catch(err => console.error("Media error:", err));
     }
     return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-      }
+      closed = true;
+      stream?.getTracks().forEach(track => track.stop());
+      onStream(null);
     };
   }, [isCameraOn]);
 
   return (
     <GlassCard className="relative overflow-hidden aspect-video bg-black flex items-center justify-center">
       {isCameraOn ? (
-        <video ref={videoRef} autoPlay muted className="w-full h-full object-cover" />
+        <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
       ) : (
         <div className="flex flex-col items-center gap-3 text-slate-500">
           <VideoOff size={32} strokeWidth={1.5} />
@@ -93,6 +84,7 @@ const WebcamPreview = ({ videoStreamRef, startRecording }) => {
       <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
         <button
           onClick={() => setIsCameraOn(!isCameraOn)}
+          aria-label={isCameraOn ? "Turn camera off" : "Turn camera on"}
           className={`p-2 rounded-full transition-all ${isCameraOn ? 'bg-white/10 hover:bg-white/20' : 'bg-red-500/20 text-red-400'}`}
         >
           {isCameraOn ? <Video size={16} /> : <VideoOff size={16} />}
@@ -104,24 +96,112 @@ const WebcamPreview = ({ videoStreamRef, startRecording }) => {
 
 const AnalysisDisplay = ({ analysis }) => {
   const lines = analysis.split("\n");
-  const scoreLine = lines.find(line => line.toLowerCase().includes("score"));
-  const otherLines = lines.filter(line => !line.toLowerCase().includes("score"));
+  const scoreAt = lines.findIndex(line => /score\W*\d+/i.test(line));
   return (
     <div className="space-y-2">
-      {scoreLine && (
+      {scoreAt >= 0 && (
         <div className="text-xl font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-lg inline-block">
-          {scoreLine}
+          {lines[scoreAt].replace(/[*#]/g, "")}
         </div>
       )}
-      <div
-        className="text-[11px] text-slate-300 leading-relaxed space-y-1"
-        dangerouslySetInnerHTML={{
-          __html: formatText(otherLines.join("\n"))
-        }}
-      />
+      <div className="text-[11px] text-slate-300 leading-relaxed">
+        <Reply>{lines.filter((_, i) => i !== scoreAt).join("\n")}</Reply>
+      </div>
     </div>
   );
 };
+
+const RECORD_LIMIT_MS = 2 * 60 * 1000;
+
+// Rough words on screen while speaking, from the browser's own recognizer (none in Firefox).
+// Whisper's text replaces it afterwards. Phones often can't record and recognize at once, so skip them.
+const startLiveText = (onText) => {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) return () => {};
+  let recognition;
+  let earlier = "";
+  let stopped = false;
+  const listen = () => {
+    let heard = "";
+    let failed = false;
+    recognition = new Recognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = "en-IN";
+    recognition.onresult = (event) => {
+      heard = Array.from(event.results, result => result[0].transcript.trim()).join(" ");
+      onText(`${earlier} ${heard}`.trim());
+    };
+    recognition.onerror = (event) => { failed = event.error !== "no-speech"; };
+    recognition.onend = () => { // browsers stop after a pause
+      earlier = `${earlier} ${heard}`.trim();
+      if (!stopped && !failed) listen();
+    };
+    try { recognition.start(); } catch { /* live text is optional */ }
+  };
+  listen();
+  return () => {
+    stopped = true;
+    if (recognition) recognition.onresult = null;
+    recognition?.abort();
+  };
+};
+
+const post = async (path, body, headers = {}) => {
+  let res;
+  try {
+    res = await fetch(`${API}${path}`, {
+      method: "POST",
+      headers: { ...headers, Authorization: `Bearer ${localStorage.getItem("token")}` },
+      body,
+    });
+  } catch {
+    throw new Error("Could not reach the server. Check your connection and try again.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Please try again.");
+  return data;
+};
+
+const Results = ({ history, overall, average, onRestart }) => (
+  <div className="flex-1 min-h-0 overflow-y-auto custom-dark-scrollbar">
+    <div className="max-w-3xl mx-auto space-y-4">
+      <GlassCard className="p-5 flex items-center justify-between gap-4">
+        <div>
+          <p className="text-xs text-slate-400">Interview complete. Your average score:</p>
+          <p className="text-3xl font-bold text-emerald-400">{average}/100</p>
+        </div>
+        <button type="button" onClick={onRestart} className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold rounded-lg">
+          <RotateCcw size={14} /> Start again
+        </button>
+      </GlassCard>
+
+      <GlassCard className="p-5 text-xs text-slate-300 leading-relaxed">
+        <h2 className="text-sm font-bold text-white mb-2">Overall feedback</h2>
+        {overall ? <Reply>{overall}</Reply> : "No overall summary this time. See the feedback for each question below."}
+      </GlassCard>
+
+      {history.map((item, i) => (
+        <GlassCard key={i} className="p-4">
+          <details>
+            <summary className="cursor-pointer text-xs font-bold text-white">
+              Question {i + 1}: {item.score}/100
+            </summary>
+            <div className="mt-3 space-y-3 text-xs text-slate-300 leading-relaxed">
+              <Reply>{item.question}</Reply>
+              <div className="bg-white/[0.04] rounded-lg p-3">
+                <p className="text-[10px] uppercase tracking-widest text-slate-500 mb-1">Your answer</p>
+                <p className="whitespace-pre-wrap">{item.answer}</p>
+              </div>
+              <AnalysisDisplay analysis={item.analysis} />
+              {item.video && <Reply>{item.video}</Reply>}
+            </div>
+          </details>
+        </GlassCard>
+      ))}
+    </div>
+  </div>
+);
 
 export default function InterviewSimulator() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -140,87 +220,153 @@ export default function InterviewSimulator() {
   const [nextQuestionNumber, setNextQuestionNumber] = useState(null);
   const [interviewFinished, setInterviewFinished] = useState(false);
   
-  const mediaRecorderRef = useRef(null);
-  const recordedChunks = useRef([]);
-  const videoStreamRef = useRef(null);
+  const [history, setHistory] = useState([]); // one entry per answered question
+  const [overall, setOverall] = useState("");
+  const [error, setError] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [cameraStream, setCameraStream] = useState(null);
 
-  const startRecording = () => {
-    if (!videoStreamRef.current || (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording")) return;
-    const recorder = new MediaRecorder(videoStreamRef.current);
-    mediaRecorderRef.current = recorder;
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) recordedChunks.current.push(event.data);
-    };
+  const [liveText, setLiveText] = useState("");
+
+  const videoRef = useRef(null); // { recorder, chunks } for the current question
+  const micRef = useRef(null);
+  const micStarting = useRef(false);
+
+  // film only while a question is waiting for its answer
+  useEffect(() => {
+    if (!cameraStream || !question || analysis) return;
+    const chunks = [];
+    const recorder = new MediaRecorder(cameraStream, { videoBitsPerSecond: 250000 });
+    recorder.ondataavailable = (event) => event.data.size > 0 && chunks.push(event.data);
     recorder.start();
+    videoRef.current = { recorder, chunks };
+    return () => {
+      if (recorder.state !== "inactive") recorder.stop();
+      videoRef.current = null; // camera turned off: that footage isn't sent
+    };
+  }, [cameraStream, question, analysis]);
+
+  // leaving the page throws away an unfinished voice recording
+  useEffect(() => () => {
+    const recorder = micRef.current;
+    micRef.current = null;
+    if (recorder?.state === "recording") recorder.stop();
+  }, []);
+
+  const stopVideo = async () => {
+    const video = videoRef.current;
+    if (!video) return null;
+    if (video.recorder.state === "recording") {
+      await new Promise(resolve => {
+        video.recorder.onstop = resolve;
+        video.recorder.stop();
+      });
+    }
+    return video.chunks.length ? new Blob(video.chunks, { type: video.recorder.mimeType }) : null;
+  };
+
+  const toggleRecording = async () => {
+    if (micRef.current?.state === "recording") {
+      micRef.current.stop();
+      return;
+    }
+    if (micStarting.current) return;
+    micStarting.current = true;
+    setError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks = [];
+      const timer = setTimeout(() => recorder.state === "recording" && recorder.stop(), RECORD_LIMIT_MS);
+      let heard = "";
+      let stopLiveText = () => {};
+      recorder.ondataavailable = (event) => chunks.push(event.data);
+      recorder.onstop = async () => {
+        clearTimeout(timer);
+        stream.getTracks().forEach(track => track.stop());
+        stopLiveText();
+        if (micRef.current !== recorder) return;
+        setIsRecording(false);
+        setIsTranscribing(true);
+        try {
+          const formData = new FormData();
+          formData.append("audio", new Blob(chunks, { type: recorder.mimeType }), "answer");
+          const { text } = await post("/interview/transcribe", formData);
+          if (text) setAnswer(prev => (prev ? `${prev} ${text}` : text));
+          else setError("No speech heard. Please try again.");
+        } catch (err) {
+          // keep the rough words rather than losing the whole answer
+          if (heard) setAnswer(prev => (prev ? `${prev} ${heard}` : heard));
+          setError(heard ? `${err.message} The live text was kept, so check it before submitting.` : err.message);
+        }
+        setLiveText("");
+        setIsTranscribing(false);
+      };
+      micRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+      stopLiveText = startLiveText((text) => {
+        heard = text;
+        setLiveText(text);
+      });
+    } catch (err) {
+      console.error("Mic error:", err);
+      setError("Microphone is not available. Allow it in your browser, or type your answer.");
+    } finally {
+      micStarting.current = false;
+    }
   };
 
   const startInterview = async () => {
-    if (!targetJob.trim()) return;
+    if (!targetJob.trim() || isStarting) return;
     setIsStarting(true);
+    setError("");
     try {
-      const res = await fetch(`${API}/interview/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("token")}` },
-        body: JSON.stringify({
-          role: targetJob,
-          difficulty: "Medium"
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail);
+      const data = await post("/interview/start", JSON.stringify({ role: targetJob, difficulty: "Medium" }),
+        { "Content-Type": "application/json" });
       setSessionId(data.session_id);
       setQuestion(data.question);
       setDifficulty(data.difficulty);
       setQuestionNumber(data.question_number);
-      startRecording();
     } catch (err) {
-      console.error(err);
+      setError(err.message);
     } finally {
       setIsStarting(false);
     }
   };
 
   const submitAnswer = async () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
-      await new Promise(resolve => {
-        mediaRecorderRef.current.onstop = resolve;
-        mediaRecorderRef.current.stop();
-      });
-    }
-    const videoBlob = new Blob(recordedChunks.current, { type: "video/webm" });
-    recordedChunks.current = [];
     setIsAnalyzing(true);
-    const formData = new FormData();
-    formData.append("session_id", sessionId);
-    formData.append("answer", answer);
-    formData.append("video", videoBlob, "recording.webm");
-    
-    const res = await fetch(`${API}/interview/submit`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-      body: formData
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      alert(data.detail);
-      setIsAnalyzing(false);
-      return;
+    setError("");
+    try {
+      const videoBlob = await stopVideo();
+      const formData = new FormData();
+      formData.append("session_id", sessionId);
+      formData.append("answer", answer);
+      if (videoBlob) formData.append("video", videoBlob, "recording");
+
+      const data = await post("/interview/submit", formData);
+      setAnalysis(data.analysis);
+      setHistory(prev => [...prev, { question, answer, score: data.score, analysis: data.analysis, video: data.video_feedback }]);
+      setOverall(data.overall || "");
+      setVideoFeedback(data.video_feedback);
+      setNextQuestion(data.next_question);
+      setNextQuestionNumber(data.question_number);
+      setNextDifficulty(data.difficulty);
+      setShowNextButton(true);
+    } catch (err) {
+      setError(err.message); // the typed answer stays, so it can be submitted again
     }
-    setAnalysis(data.analysis);
-    setVideoFeedback(data.video_feedback);
-    setNextQuestion(data.next_question);
-    setNextQuestionNumber(data.question_number);
-    setNextDifficulty(data.difficulty);
     setIsAnalyzing(false);
-    setShowNextButton(true);
   };
 
   const goToNextQuestion = () => {
-    if (!nextQuestion) return;
-    if (questionNumber >= 5) {
+    if (!nextQuestion) {
       setInterviewFinished(true);
       return;
     }
+    videoRef.current = null;
     setQuestion(nextQuestion);
     setQuestionNumber(nextQuestionNumber);
     setDifficulty(nextDifficulty);
@@ -228,8 +374,24 @@ export default function InterviewSimulator() {
     setAnalysis(null);
     setVideoFeedback(null);
     setShowNextButton(false);
-    startRecording();
   };
+
+  const restart = () => {
+    videoRef.current = null;
+    setSessionId(null);
+    setQuestion("");
+    setQuestionNumber(0);
+    setAnswer("");
+    setAnalysis(null);
+    setVideoFeedback(null);
+    setShowNextButton(false);
+    setInterviewFinished(false);
+    setHistory([]);
+    setOverall("");
+    setError("");
+  };
+
+  const average = history.length ? Math.round(history.reduce((sum, item) => sum + item.score, 0) / history.length) : 0;
 
   const handleJobKeyPress = (e) => {
     if (e.key === 'Enter') startInterview();
@@ -251,66 +413,42 @@ export default function InterviewSimulator() {
           <div className="mb-6">
             <h1 className="text-2xl font-semibold tracking-tight text-white">AI Interview Simulator</h1>
             <p className="text-slate-400 text-xs">Real-time technical assessment environment.</p>
+            {error && (
+              <div role="alert" className="mt-3 flex items-center gap-3 text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+                <span className="flex-1">{error}</span>
+                {sessionId && <button type="button" onClick={restart} className="underline">Start again</button>}
+              </div>
+            )}
           </div>
 
+          {interviewFinished ? (
+            <Results history={history} overall={overall} average={average} onRestart={restart} />
+          ) : (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             className="grid grid-cols-12 gap-5 flex-1 min-h-0"
           >
             <div className="col-span-4 flex flex-col gap-5 min-h-0">
-              <WebcamPreview videoStreamRef={videoStreamRef} startRecording={startRecording} />
+              <WebcamPreview onStream={setCameraStream} />
               <GlassCard className="flex-1 flex flex-col min-h-0 overflow-hidden">
                 <div className="p-4 border-b border-white/5 flex items-center gap-2 text-slate-300 font-medium text-xs">
                   <Lightbulb size={14} className="text-amber-400" />
                   AI Coaching
                 </div>
                 <div className="flex-1 overflow-y-auto p-4 custom-dark-scrollbar">
-                  <ul className="space-y-3 text-[11px] text-slate-400 leading-relaxed">
-                    {videoFeedback ? (() => {
-                      const sections = [];
-                      let current = null;
-                      videoFeedback.split("\n").forEach(line => {
-                        const trimmed = line.trim();
-                        if (!trimmed) return;
-                        const boldMatch = trimmed.match(/\*\*(.*?)\*\*/);
-                        if (boldMatch) {
-                          const title = boldMatch[1];
-                          current = { title, points: [] };
-                          sections.push(current);
-                          const remaining = trimmed.replace(/\*\*(.*?)\*\*/, "").trim();
-                          if (remaining) current.points.push(remaining.replace(/^[\*\d\.\s]+/, ""));
-                        } else if (current) {
-                          current.points.push(trimmed.replace(/^[\*\d\.\s]+/, ""));
-                        }
-                      });
-                      return sections.map((section, i) => (
-                        <li key={i} className="space-y-1">
-                          <div className="flex gap-2 font-medium text-slate-300">
-                            <span className="text-emerald-400 font-mono">{String(i + 1).padStart(2, '0')}.</span>
-                            <span className="font-semibold text-white" dangerouslySetInnerHTML={{ __html: formatText(section.title) }} />
-                          </div>
-                          {section.points.map((p, j) => (
-                            <div key={j} className="flex gap-2 ml-6 text-slate-400 items-start">
-                              <span className="mt-[7px] w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
-                              <span dangerouslySetInnerHTML={{ __html: formatText(p) }} />
-                            </div>
-                          ))}
-                        </li>
-                      ));
-                    })() : (
-                      <li className="flex gap-2">
-                        <span className="text-emerald-400 font-mono">01.</span>
-                        AI will analyze your body language after submission.
-                      </li>
-                    )}
-                  </ul>
+                  <div className="text-[11px] text-slate-400 leading-relaxed">
+                    {videoFeedback
+                      ? <Reply>{videoFeedback}</Reply>
+                      : analysis ? "No video for this answer, so no body language feedback."
+                      : "Keep your camera on to get body language feedback after you submit."}
+                  </div>
                 </div>
               </GlassCard>
             </div>
 
             <div className="col-span-4 flex flex-col gap-5 min-h-0">
-              <GlassCard style={{ minHeight: '160px' }} className="p-5 relative flex flex-col justify-center">
+              <GlassCard style={{ minHeight: '160px' }} className="p-5 relative flex flex-col justify-center overflow-y-auto max-h-[60%] custom-dark-scrollbar">
                 {question ? (
                   <>
                     <div className="absolute top-5 right-5">
@@ -319,12 +457,8 @@ export default function InterviewSimulator() {
                       </Badge>
                     </div>
                     <span className="text-emerald-400 font-mono text-[9px] uppercase tracking-[0.2em] mb-1.5 block">Question {questionNumber}/05</span>
-                    <h2 className="text-base font-medium text-white leading-snug pr-14">
-                      {question}
-                    </h2>
-                    <div className="flex items-center gap-3 mt-3 text-[10px] text-slate-500 border-t border-white/5 pt-3">
-                      <span className="flex items-center gap-1"><Clock size={10} /> 01:45</span>
-                      <span className="flex items-center gap-1"><RotateCcw size={10} /> 1 Retake</span>
+                    <div role="heading" aria-level={2} className="text-sm font-medium text-white leading-snug pr-14">
+                      <Reply>{question}</Reply>
                     </div>
                   </>
                 ) : (
@@ -353,6 +487,7 @@ export default function InterviewSimulator() {
                   {!sessionId && (
                     <button 
                       onClick={startInterview}
+                      aria-label="Start interview"
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-emerald-400 transition-colors"
                     >
                       <Search size={14} />
@@ -365,35 +500,38 @@ export default function InterviewSimulator() {
             <div className="col-span-4 flex flex-col gap-5 min-h-0">
               <GlassCard className="flex-1 flex flex-col overflow-hidden">
                 <div className="px-4 py-2.5 border-b border-white/5 bg-white/[0.02]">
-                  <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Transcribed Answer</span>
+                  <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Your Answer</span>
                 </div>
                 <div className="flex-1 overflow-y-auto custom-dark-scrollbar border-b border-white/5">
                   <textarea
-                    value={answer}
+                    value={liveText ? `${answer} ${liveText}`.trim() : answer}
+                    readOnly={!!liveText}
                     onChange={(e) => setAnswer(e.target.value)}
-                    placeholder="Your answer will appear here..."
+                    placeholder="Type your answer, or click Record answer and speak..."
+                    aria-label="Your answer"
                     className="w-full h-full min-h-[150px] bg-transparent p-4 outline-none resize-none text-[13px] leading-relaxed text-slate-300 placeholder:text-slate-600"
                   />
                 </div>
                 <div className="h-1/3 overflow-y-auto custom-dark-scrollbar p-4 bg-black/10">
                   {analysis ? <AnalysisDisplay analysis={analysis} /> : <div className="text-[10px] text-slate-500 italic">Analysis will appear here.</div>}
                 </div>
-                <div className="p-3 border-t border-white/5">
+                <div className="p-3 border-t border-white/5 space-y-2">
+                  {sessionId && !showNextButton && !isAnalyzing && (
+                    <button type="button" onClick={toggleRecording} disabled={isTranscribing} className={`w-full py-2.5 text-xs font-bold rounded-lg flex items-center justify-center gap-2 border disabled:opacity-50 ${isRecording ? 'bg-red-500/20 text-red-300 border-red-500/30' : 'bg-white/5 text-slate-200 border-white/10 hover:bg-white/10'}`}>
+                      {isRecording ? <><Square size={14} /> Stop recording</> : <><Mic size={14} /> {isTranscribing ? "Converting to text..." : "Record answer"}</>}
+                    </button>
+                  )}
                   {isAnalyzing ? (
                     <div className="flex items-center justify-center gap-2 p-2.5 bg-emerald-500/10 rounded-lg border border-emerald-500/20">
                       <Sparkles size={14} className="text-emerald-400 animate-spin" />
                       <span className="text-[11px] font-medium text-emerald-400">Analyzing...</span>
                     </div>
                   ) : showNextButton ? (
-                    interviewFinished ? (
-                      <div className="w-full py-2.5 bg-emerald-500/20 text-emerald-400 text-xs font-bold rounded-lg text-center border border-emerald-500/30">Done 🎉</div>
-                    ) : (
                       <button onClick={goToNextQuestion} className="w-full py-2.5 bg-emerald-500 text-white text-xs font-bold rounded-lg hover:bg-emerald-400 flex items-center justify-center gap-2 transition-all">
-                        Next Question <ChevronRight size={14} />
+                        {nextQuestion ? "Next Question" : "See results"} <ChevronRight size={14} />
                       </button>
-                    )
                   ) : (
-                    <button onClick={submitAnswer} disabled={!sessionId || !answer} className="w-full py-2.5 bg-white text-black text-xs font-bold rounded-lg hover:bg-slate-200 flex items-center justify-center gap-2 disabled:opacity-50 transition-all">
+                    <button onClick={submitAnswer} disabled={!sessionId || !answer.trim() || isRecording || isTranscribing} className="w-full py-2.5 bg-white text-black text-xs font-bold rounded-lg hover:bg-slate-200 flex items-center justify-center gap-2 disabled:opacity-50 transition-all">
                       Submit Answer <ChevronRight size={14} />
                     </button>
                   )}
@@ -401,6 +539,7 @@ export default function InterviewSimulator() {
               </GlassCard>
             </div>
           </motion.div>
+          )}
         </div>
       </main>
     </div>
