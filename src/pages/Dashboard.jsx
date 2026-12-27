@@ -186,12 +186,15 @@ const ProfileDropdown = ({ user, onSignOut }) => {
 /* ─────────────────────────────────────────────
    MAIN DASHBOARD
 ───────────────────────────────────────────── */
+const WELCOME = { role: 'ai', content: 'Welcome back! How can I help you accelerate your career today?' };
+
 export default function CareerDashboard() {
   const [user, setUser] = useState({});
   const [prompt, setPrompt] = useState("");
-  const [messages, setMessages] = useState([
-    { role: 'ai', content: 'Welcome back! How can I help you accelerate your career today?' }
-  ]);
+  const [messages, setMessages] = useState([WELCOME]);
+  const [chatId, setChatId] = useState(null); // null = new, unsaved chat
+  const [chats, setChats] = useState([]);
+  const [showChats, setShowChats] = useState(false);
 
   const aiResponses = messages.filter(m => m.role === "ai" && m.responseTime);
   const avgResponse =
@@ -224,16 +227,46 @@ export default function CareerDashboard() {
       .catch(err => { if (err.response?.status === 401) navigate("/login"); });
   }, [navigate]);
 
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-    axios.get(`${API}/ai/history`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(res => { if (res.data.messages.length > 0) setMessages(res.data.messages); })
-      .catch(() => {});
-  }, []);
+  const authHeaders = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
+
+  const loadChats = () =>
+    axios.get(`${API}/ai/chats`, authHeaders())
+      .then(res => setChats(res.data.chats))
+      .catch(err => console.error(err));
+
+  useEffect(() => { loadChats(); }, []);
+
+  const newChat = () => {
+    setChatId(null);
+    setMessages([WELCOME]);
+    setShowChats(false);
+  };
+
+  const openChat = async (id) => {
+    try {
+      const res = await axios.get(`${API}/ai/chats/${id}`, authHeaders());
+      setMessages(res.data.messages);
+      setChatId(id);
+      setShowChats(false);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const deleteChat = async (id) => {
+    if (!window.confirm("Delete this chat?")) return;
+    try {
+      await axios.delete(`${API}/ai/chats/${id}`, authHeaders());
+      if (id === chatId) newChat();
+      loadChats();
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
   const askAI = async (customPrompt) => {
     const activePrompt = customPrompt || prompt;
-    if (!activePrompt.trim()) return;
+    if (!activePrompt.trim() || loadingAI) return;
 
     const token = localStorage.getItem("token");
     setMessages(prev => [...prev, { role: 'user', content: activePrompt }]);
@@ -243,10 +276,12 @@ export default function CareerDashboard() {
     try {
       const res = await axios.post(
         `${API}/ai/chat`,
-        { message: activePrompt },
+        { message: activePrompt, conversation_id: chatId },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       setMessages(prev => [...prev, { role: "ai", content: res.data.reply, responseTime: res.data.response_time }]);
+      setChatId(res.data.conversation_id);
+      loadChats();
     } catch {
       setMessages(prev => [...prev, { role: 'ai', content: "Sorry, I encountered an error processing that request." }]);
     }
@@ -438,7 +473,30 @@ export default function CareerDashboard() {
                   <span className="text-[10px] uppercase tracking-widest font-bold text-blue-400 flex items-center gap-2">
                     <Sparkles size={12} /> AI Career Copilot
                   </span>
+                  <div className="ml-auto flex gap-2">
+                    <button type="button" onClick={newChat} disabled={loadingAI} className="text-[10px] px-2 py-1 bg-white/5 hover:bg-blue-500/20 border border-white/10 rounded-full disabled:opacity-40">
+                      New chat
+                    </button>
+                    <button type="button" onClick={() => setShowChats(v => !v)} disabled={loadingAI} aria-expanded={showChats} className="text-[10px] px-2 py-1 bg-white/5 hover:bg-blue-500/20 border border-white/10 rounded-full disabled:opacity-40">
+                      History
+                    </button>
+                  </div>
                 </div>
+                {showChats && (
+                  <div className="absolute right-0 top-[61px] bottom-0 z-20 w-2/3 bg-[#0b0b0e] border-l border-white/10 overflow-y-auto p-2 space-y-1 custom-dark-scrollbar">
+                    {chats.length === 0 && <p className="text-[11px] text-slate-500 p-2">No saved chats yet</p>}
+                    {chats.map(chat => (
+                      <div key={chat.id} className={`flex items-center gap-1 rounded-lg ${chat.id === chatId ? 'bg-blue-600/30' : 'hover:bg-white/5'}`}>
+                        <button type="button" onClick={() => openChat(chat.id)} className="flex-1 min-w-0 truncate text-left text-[11px] p-2">
+                          {chat.title}
+                        </button>
+                        <button type="button" onClick={() => deleteChat(chat.id)} aria-label={`Delete ${chat.title}`} className="px-2 text-slate-500 hover:text-red-400">
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-dark-scrollbar">
                   {messages.map((msg, i) => (
                     <motion.div

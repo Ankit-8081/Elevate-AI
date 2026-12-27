@@ -2,19 +2,13 @@ from chatbot import PersistentChatbot
 from db import get_db
 import json
 import os
+from uuid import uuid4
 from dotenv import load_dotenv
 
 load_dotenv()
 
 bot = PersistentChatbot()
-sessions = {}
-
-def get_user_session(user_id: str):
-    if user_id not in sessions:
-        sessions[user_id] = bot.generate_session_id()
-    return sessions[user_id]
-
-def ask_bot(user_email: str, message: str):
+def ask_bot(user_email: str, message: str, history: list):
     conn = get_db()
     cursor = conn.cursor()
 
@@ -34,10 +28,12 @@ def ask_bot(user_email: str, message: str):
 
     user_context = f"Name: {name}, Readiness: {readiness}, Skills: {', '.join(skills)}"
 
-    response = bot.ask(
-        query=message,
-        session_id=user_email,
-        user_context=user_context
-    )
-
-    return response
+    # memory comes from the saved chat, so it survives restarts and chats don't mix
+    key = f"{user_email}:{uuid4()}"
+    past = bot._get_session_history(key)
+    for row in history:
+        (past.add_user_message if row["role"] == "user" else past.add_ai_message)(row["message"])
+    try:
+        return bot.ask(query=message, session_id=key, user_context=user_context)
+    finally:
+        bot._store.pop(key, None)
