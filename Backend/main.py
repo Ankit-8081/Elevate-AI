@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import HumanMessage
 
-from fastapi import FastAPI, HTTPException, Depends, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, Depends, UploadFile, File, Form, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -35,6 +35,7 @@ from agentic_workflow.resume_builder_agent.main import generate_resume
 
 # ── Auth router + shared utilities ──
 from auth import (
+    file_token, check_file_token,
     router as auth_router,
     verify_token,
     security,
@@ -480,8 +481,23 @@ def get_image(filename: str):
 
 
 @app.get("/uploads/{filename}")
-def get_upload(filename: str):
-    return storage.serve("uploads", filename)
+def get_upload(filename: str, request: Request, t: str = ""):
+    # feed images are open; chat attachments sent before /chat-files need the token
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT 1 FROM direct_messages WHERE file_url=%s", (f"/uploads/{filename}",))
+    is_chat_file = cursor.fetchone()
+    conn.close()
+    if not is_chat_file:
+        return storage.serve("uploads", filename)
+    check_file_token(filename, t)
+    return storage.serve_private("uploads", filename, request.headers.get("range", ""))
+
+
+@app.get("/chat-files/{filename}")
+def get_chat_file(filename: str, request: Request, t: str = ""):
+    check_file_token(filename, t)
+    return storage.serve_private("chat-files", filename, request.headers.get("range", ""))
 
 
 @app.get("/resume-files/{filename}")
@@ -1202,7 +1218,7 @@ async def send_message(
         if ext not in ["png", "jpg", "jpeg", "pdf", "mp4", "mp3"]:
             raise HTTPException(status_code=400, detail="Invalid file extension")
         filename = f"{uuid.uuid4()}.{ext}"
-        file_url = await asyncio.to_thread(storage.save, "uploads", filename, contents)
+        file_url = await asyncio.to_thread(storage.save, "chat-files", filename, contents)
         file_type = file.content_type
         file_name = file.filename
 
@@ -1325,7 +1341,11 @@ def get_messages(user_id: int, credentials: HTTPAuthorizationCredentials = Depen
     messages = cursor.fetchall()
     conn.commit()
     conn.close()
-    return [dict(m) for m in messages]
+    result = [dict(m) for m in messages]
+    for m in result:  # only the two people in this conversation get here
+        if m["file_url"]:
+            m["file_url"] += "?t=" + file_token(m["file_url"].rsplit("/", 1)[-1])
+    return result
 
 
 # ─────────────────────────────────────────────

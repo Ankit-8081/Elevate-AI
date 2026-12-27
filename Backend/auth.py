@@ -55,6 +55,23 @@ def verify_token(token: str):
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
+# Chat attachments load through <img>/<a>, which can't send a login header, so their URL carries
+# a short-lived token. Separate key: it can never be used as a login token.
+FILE_KEY = SECRET_KEY + ":files"
+
+def file_token(name: str) -> str:
+    # same value for a whole hour, so the chat's polling doesn't reload images
+    expires = (int(time.time()) // 3600 + 2) * 3600
+    return jwt.encode({"f": name, "exp": expires}, FILE_KEY, algorithm=ALGORITHM)
+
+def check_file_token(name: str, token: str):
+    try:
+        if jwt.decode(token, FILE_KEY, algorithms=[ALGORITHM]).get("f") == name:
+            return
+    except JWTError:
+        pass
+    raise HTTPException(status_code=404, detail="File not found")
+
 # ─────────────────────────────────────────────
 # RATE LIMIT
 # ─────────────────────────────────────────────
