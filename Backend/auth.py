@@ -327,6 +327,7 @@ def delete_account(credentials: HTTPAuthorizationCredentials = Depends(security)
 
     # Delete all related data (no FK cascades in schema)
     cursor.execute("DELETE FROM chat_messages WHERE user_email=%s", (email,))
+    cursor.execute("DELETE FROM chat_conversations WHERE user_email=%s", (email,))
     cursor.execute("DELETE FROM post_likes WHERE user_email=%s", (email,))
     cursor.execute("DELETE FROM post_comments WHERE user_email=%s", (email,))
 

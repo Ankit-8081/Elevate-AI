@@ -11,7 +11,7 @@ import traceback
 import asyncio
 import uvicorn
 
-from typing import List, Literal
+from typing import List, Literal, Optional
 from datetime import datetime
 from pydantic import BaseModel, Field
 
@@ -157,6 +157,7 @@ class JobSearchRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str
+    conversation_id: Optional[int] = None  # None starts a new chat
 
 class SaveRoadmap(BaseModel):
     roadmap: list
@@ -194,6 +195,23 @@ def init_db():
         id SERIAL PRIMARY KEY, user_email TEXT, "role" TEXT,
         message TEXT, response_time REAL, created_at TEXT
     )""")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS chat_conversations (
+        id SERIAL PRIMARY KEY, user_email TEXT, title TEXT, updated_at TEXT
+    )""")
+    cursor.execute("ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS conversation_id INTEGER")
+    # messages saved before chats existed become one "Earlier chat" per user
+    cursor.execute("""
+    WITH created AS (
+        INSERT INTO chat_conversations (user_email, title, updated_at)
+        SELECT user_email, 'Earlier chat', MAX(created_at) FROM chat_messages
+        WHERE conversation_id IS NULL GROUP BY user_email
+        RETURNING id, user_email
+    )
+    UPDATE chat_messages m SET conversation_id = created.id FROM created
+    WHERE m.conversation_id IS NULL AND m.user_email = created.user_email
+    """)
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS direct_messages (
@@ -583,45 +601,96 @@ def get_best_job(credentials: HTTPAuthorizationCredentials = Depends(security)):
 
 
 # ── AI Chat ───────────────────────────────────
+def require_own_chat(cursor, conversation_id: int, email: str):
+    cursor.execute("SELECT 1 FROM chat_conversations WHERE id=%s AND user_email=%s", (conversation_id, email))
+    if not cursor.fetchone():
+        raise HTTPException(status_code=404, detail="Chat not found")
+
+
 @app.post("/ai/chat", dependencies=[limited("/ai/chat", 20)])
 def chat_ai(data: ChatRequest, credentials: HTTPAuthorizationCredentials = Depends(security)):
     email = verify_token(credentials.credentials)
+    chat_id = data.conversation_id
+    history = []
+    if chat_id is not None:
+        conn = get_db()
+        cursor = conn.cursor()
+        require_own_chat(cursor, chat_id, email)
+        cursor.execute(
+            "SELECT role, message FROM chat_messages WHERE conversation_id=%s ORDER BY id DESC LIMIT 20",
+            (chat_id,),
+        )
+        history = cursor.fetchall()[::-1]
+        conn.close()
+
     start = time.time()
-    response = ask_bot(email, data.message)
+    response = ask_bot(email, data.message, history)
     response_time = round(time.time() - start, 2)
 
+    now = datetime.utcnow().isoformat()
     conn = get_db()
     cursor = conn.cursor()
+    if chat_id is None:  # created only once there is a reply, so no empty chats
+        cursor.execute(
+            "INSERT INTO chat_conversations (user_email, title, updated_at) VALUES (%s, %s, %s) RETURNING id",
+            (email, " ".join(data.message.split())[:40], now),
+        )
+        chat_id = cursor.fetchone()["id"]
+    else:
+        cursor.execute("UPDATE chat_conversations SET updated_at=%s WHERE id=%s", (now, chat_id))
     cursor.execute(
-        "INSERT INTO chat_messages (user_email, role, message, created_at) VALUES (%s, %s, %s, %s)",
-        (email, "user", data.message, datetime.utcnow().isoformat()),
+        "INSERT INTO chat_messages (user_email, role, message, created_at, conversation_id) VALUES (%s, %s, %s, %s, %s)",
+        (email, "user", data.message, now, chat_id),
     )
     cursor.execute(
-        "INSERT INTO chat_messages (user_email, role, message, response_time, created_at) VALUES (%s, %s, %s, %s, %s)",
-        (email, "ai", response, response_time, datetime.utcnow().isoformat()),
+        "INSERT INTO chat_messages (user_email, role, message, response_time, created_at, conversation_id) VALUES (%s, %s, %s, %s, %s, %s)",
+        (email, "ai", response, response_time, now, chat_id),
     )
     conn.commit()
     conn.close()
-    return {"reply": response, "response_time": response_time}
+    return {"reply": response, "response_time": response_time, "conversation_id": chat_id}
 
 
-@app.get("/ai/history")
-def get_chat_history(credentials: HTTPAuthorizationCredentials = Depends(security)):
+@app.get("/ai/chats")
+def list_chats(credentials: HTTPAuthorizationCredentials = Depends(security)):
     email = verify_token(credentials.credentials)
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT role, message, response_time FROM chat_messages WHERE user_email=%s ORDER BY id",
-        (email,),
+        "SELECT id, title FROM chat_conversations WHERE user_email=%s ORDER BY updated_at DESC", (email,)
+    )
+    chats = [dict(row) for row in cursor.fetchall()]
+    conn.close()
+    return {"chats": chats}
+
+
+@app.get("/ai/chats/{chat_id}")
+def get_chat(chat_id: int, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    email = verify_token(credentials.credentials)
+    conn = get_db()
+    cursor = conn.cursor()
+    require_own_chat(cursor, chat_id, email)
+    cursor.execute(
+        "SELECT role, message, response_time FROM chat_messages WHERE conversation_id=%s ORDER BY id", (chat_id,)
     )
     rows = cursor.fetchall()
     conn.close()
-    return {
-        "messages": [
-            {"role": r["role"], "content": r["message"], "responseTime": r["response_time"]}
-            for r in rows
-        ]
-    }
+    return {"messages": [
+        {"role": r["role"], "content": r["message"], "responseTime": r["response_time"]} for r in rows
+    ]}
+
+
+@app.delete("/ai/chats/{chat_id}")
+def delete_chat(chat_id: int, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    email = verify_token(credentials.credentials)
+    conn = get_db()
+    cursor = conn.cursor()
+    require_own_chat(cursor, chat_id, email)
+    cursor.execute("DELETE FROM chat_messages WHERE conversation_id=%s", (chat_id,))
+    cursor.execute("DELETE FROM chat_conversations WHERE id=%s", (chat_id,))
+    conn.commit()
+    conn.close()
+    return {"message": "Chat deleted"}
 
 
 # ── Interview ─────────────────────────────────
