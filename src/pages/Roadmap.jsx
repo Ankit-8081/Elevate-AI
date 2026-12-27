@@ -198,6 +198,11 @@ const SkillRoadmap = () => {
         upper_limit: 8,
       }, { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
       const data = res.data;
+      if (data.error) {
+        alert(data.error);
+        setLoading(false);
+        return;
+      }
       const formatted = [
         {
           id: 1, title: "Foundations",
@@ -240,6 +245,7 @@ const SkillRoadmap = () => {
       setUser(userRes.data);
     } catch (err) {
       console.error(err);
+      alert(err.response?.data?.detail || "Something went wrong with the roadmap. Please try again.");
     }
     setLoading(false);
   };

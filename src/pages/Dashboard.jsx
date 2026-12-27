@@ -1,3 +1,5 @@
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import React, { useState, useEffect, useRef } from 'react';
 import axios from "axios";
 import {
@@ -186,6 +188,23 @@ const ProfileDropdown = ({ user, onSignOut }) => {
 /* ─────────────────────────────────────────────
    MAIN DASHBOARD
 ───────────────────────────────────────────── */
+// Tailwind resets tags, so give the reply's markdown its styles back
+const tag = (Tag, className) => ({ node: _node, ...props }) => <Tag className={className} {...props} />;
+const MD = {
+  p: tag('p', 'mt-2 first:mt-0'),
+  strong: tag('strong', 'text-white font-bold'),
+  ul: tag('ul', 'mt-2 list-disc pl-4'),
+  ol: tag('ol', 'mt-2 list-decimal pl-4'),
+  h1: tag('h1', 'mt-3 text-sm font-bold text-white'),
+  h2: tag('h2', 'mt-3 text-sm font-bold text-white'),
+  h3: tag('h3', 'mt-3 font-bold text-white'),
+  pre: tag('pre', 'mt-2 overflow-x-auto rounded bg-black/40 p-2'),
+  a: ({ node: _node, ...props }) => <a className="text-blue-400 underline" target="_blank" rel="noreferrer" {...props} />,
+  table: ({ node: _node, ...props }) => <div className="mt-2 overflow-x-auto"><table className="border-collapse" {...props} /></div>,
+  th: tag('th', 'border border-white/10 px-2 py-1 text-left text-white'),
+  td: tag('td', 'border border-white/10 px-2 py-1 align-top'),
+};
+
 const WELCOME = { role: 'ai', content: 'Welcome back! How can I help you accelerate your career today?' };
 
 export default function CareerDashboard() {
@@ -287,29 +306,6 @@ export default function CareerDashboard() {
     }
 
     setLoadingAI(false);
-  };
-
-  const formatAiReply = (text) => {
-    if (!text) return null;
-    let listCounter = 0;
-    return text.split('\n').map((line, i) => {
-      let processedLine = line.trim();
-      if (processedLine.startsWith('+')) {
-        const letter = String.fromCharCode(97 + (listCounter % 26));
-        processedLine = `${letter}) ${processedLine.substring(1).trim()}`;
-        listCounter++;
-      }
-      const parts = processedLine.split(/(\*\*.*?\*\*)/g);
-      return (
-        <div key={i} className={i !== 0 ? "mt-2" : ""}>
-          {parts.map((part, j) => {
-            if (part.startsWith('**') && part.endsWith('**'))
-              return <strong key={j} className="text-white font-bold">{part.slice(2, -2)}</strong>;
-            return part;
-          })}
-        </div>
-      );
-    });
   };
 
   return (
@@ -506,7 +502,7 @@ export default function CareerDashboard() {
                       className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                     >
                       <div className={`max-w-[85%] p-3 rounded-2xl text-[11px] leading-relaxed ${msg.role === 'user' ? 'bg-blue-600 text-white rounded-br-none' : 'bg-white/5 border border-white/10 text-slate-300 rounded-bl-none'}`}>
-                        {msg.role === 'ai' ? formatAiReply(msg.content) : msg.content}
+                        {msg.role === 'ai' ? <Markdown remarkPlugins={[remarkGfm]} components={MD}>{msg.content}</Markdown> : msg.content}
                         {msg.role === 'ai' && msg.responseTime && (
                           <div className="text-[9px] text-slate-500 mt-1">responded in {msg.responseTime}s</div>
                         )}

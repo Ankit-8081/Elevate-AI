@@ -163,6 +163,7 @@ Backend/uploads/*
 Backend/users.db
 Backend/profile_images/*
 Backend/resume/*
+Backend/chat_files/*
 
 # Ruff stuff:
 .ruff_cache/
