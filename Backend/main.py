@@ -26,6 +26,7 @@ from dotenv import load_dotenv
 
 # ── Internal modules ──
 import storage
+import presence
 from Roadmap import Roadmap
 from interview_ai import generate_question, evaluate_answer, analyze_video
 from models import InterviewStart
@@ -63,6 +64,7 @@ app.add_middleware(
 
 # ── Register auth router ──
 app.include_router(auth_router)
+app.include_router(presence.router)
 
 # ─────────────────────────────────────────────
 # UPLOADS
@@ -252,6 +254,12 @@ def init_db():
     CREATE TABLE IF NOT EXISTS profile_views_log (
         viewer_id INTEGER, viewed_id INTEGER, viewed_at TEXT
     )""")
+
+    cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen DOUBLE PRECISION")
+    cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS show_online INTEGER DEFAULT 1")
+    cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS read_receipts INTEGER DEFAULT 1")
+    # 1 = read while the reader had read receipts off, so the sender never sees it as read
+    cursor.execute("ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS read_hidden INTEGER DEFAULT 0")
 
     conn.commit()
     conn.close()
@@ -1267,8 +1275,29 @@ def get_inbox(credentials: HTTPAuthorizationCredentials = Depends(security)):
         "last_sender_id": r["sender_id"], "unread_count": r["unread_count"],
     } for r in cursor.fetchall()]
 
+    cursor.execute(
+        """SELECT u.id, u.name, u.profile_image,
+             EXISTS (SELECT 1 FROM direct_messages m
+                     WHERE (m.sender_id = %(me)s AND m.receiver_id = u.id)
+                        OR (m.sender_id = u.id AND m.receiver_id = %(me)s)) AS has_messages
+           FROM friend_requests fr
+           JOIN users u ON u.id = CASE WHEN fr.sender_id = %(me)s THEN fr.receiver_id ELSE fr.sender_id END
+           WHERE fr.status = 'accepted' AND %(me)s IN (fr.sender_id, fr.receiver_id)
+           ORDER BY fr.id DESC""",
+        {"me": user_id},
+    )
+    friends = cursor.fetchall()
     conn.close()
-    return conversations
+
+    friend_ids = {f["id"] for f in friends}
+    for chat in conversations:
+        chat["is_friend"] = chat["user_id"] in friend_ids
+    # friends nobody has messaged yet; a deleted chat has messages, so it stays deleted
+    new_friends = [{
+        "user_id": f["id"], "name": f["name"], "profile_image": f["profile_image"] or "",
+        "last_message": "Say hi 👋", "last_sender_id": None, "unread_count": 0, "is_friend": True,
+    } for f in friends if not f["has_messages"]]
+    return new_friends + conversations
 
 
 @app.delete("/messages/conversation/{user_id}")
@@ -1328,12 +1357,16 @@ def get_messages(user_id: int, credentials: HTTPAuthorizationCredentials = Depen
     email = verify_token(credentials.credentials)
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("SELECT id FROM users WHERE email=%s", (email,))
-    current_user_id = cursor.fetchone()["id"]
+    cursor.execute("SELECT id, read_receipts FROM users WHERE email=%s", (email,))
+    me = cursor.fetchone()
+    current_user_id = me["id"]
     if current_user_id == user_id:
         conn.close()
         raise HTTPException(status_code=400, detail="Invalid conversation")
-    cursor.execute("UPDATE direct_messages SET is_read=1 WHERE sender_id=%s AND receiver_id=%s", (user_id, current_user_id))
+    cursor.execute(
+        "UPDATE direct_messages SET is_read=1, read_hidden=%s WHERE sender_id=%s AND receiver_id=%s AND is_read=0",
+        (0 if me["read_receipts"] else 1, user_id, current_user_id),
+    )
     cursor.execute(
         "SELECT dm.*, u.profile_image, u.name as sender_name FROM direct_messages dm JOIN users u ON dm.sender_id = u.id WHERE (dm.sender_id=%s AND dm.receiver_id=%s AND dm.deleted_for_sender=0) OR (dm.sender_id=%s AND dm.receiver_id=%s AND dm.deleted_for_receiver=0) ORDER BY dm.created_at ASC",
         (current_user_id, user_id, user_id, current_user_id),
@@ -1343,6 +1376,11 @@ def get_messages(user_id: int, credentials: HTTPAuthorizationCredentials = Depen
     conn.close()
     result = [dict(m) for m in messages]
     for m in result:  # only the two people in this conversation get here
+        hidden = m.pop("read_hidden")
+        if m["sender_id"] == current_user_id:
+            # with receipts off you can't see other people's either
+            m["seen"] = bool(m["is_read"] and not hidden and me["read_receipts"])
+            m["is_read"] = int(m["seen"])
         if m["file_url"]:
             m["file_url"] += "?t=" + file_token(m["file_url"].rsplit("/", 1)[-1])
     return result

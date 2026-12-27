@@ -158,6 +158,47 @@ const ProfessionalLinks = ({ links, setLinks, linkedin, setLinkedin, isOwnProfil
 /* ─────────────────────────────────────────────
    DELETE ACCOUNT CONFIRMATION MODAL
 ───────────────────────────────────────────── */
+const PrivacySettings = () => {
+  const [privacy, setPrivacy] = useState(null);
+  const config = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
+
+  useEffect(() => {
+    axios.get(`${import.meta.env.VITE_API_BASE_URL}/settings/privacy`, config())
+      .then(res => setPrivacy(res.data))
+      .catch(err => console.error(err));
+  }, []);
+
+  if (!privacy) return null;
+
+  const toggle = async (key) => {
+    const next = { ...privacy, [key]: !privacy[key] };
+    setPrivacy(next);
+    try {
+      await axios.put(`${import.meta.env.VITE_API_BASE_URL}/settings/privacy`, next, config());
+    } catch {
+      setPrivacy(privacy);
+      alert("Could not save that setting. Please try again.");
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {[
+        ["show_online", "Show online status", "If off, you can't see who's online either."],
+        ["read_receipts", "Read receipts", "If off, you can't see theirs either."],
+      ].map(([key, label, hint]) => (
+        <label key={key} className="flex items-center justify-between gap-3 cursor-pointer">
+          <span className="text-sm">
+            {label}
+            <span className="block text-xs text-gray-500">{hint}</span>
+          </span>
+          <input type="checkbox" checked={privacy[key]} onChange={() => toggle(key)} className="w-4 h-4 accent-blue-500" />
+        </label>
+      ))}
+    </div>
+  );
+};
+
 const DeleteAccountModal = ({ onConfirm, onCancel, loading }) => (
   <motion.div
     initial={{ opacity: 0 }}
@@ -524,6 +565,10 @@ const ProfilePage = () => {
                 <div className="space-y-3">
                   {isOwnProfile && (
                     <>
+                      <PrivacySettings />
+
+                      <div className="h-px bg-white/[0.06]" />
+
                       {/* Change Password */}
                       <button
                         onClick={handleChangePassword}

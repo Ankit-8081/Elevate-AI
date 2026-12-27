@@ -387,11 +387,9 @@ const MessageBubble = ({ message, isMe, onDelete, searchQuery, theme, navigate }
           <span>{formatTime(message.timestamp)}</span>
 
           {/* ✔ ticks */}
-          {isMe && (
-            <CheckCheck
-              size={14}
-              className="text-emerald-400 opacity-80"
-            />
+          {isMe && (message.seen
+            ? <CheckCheck size={14} aria-label="Read" className="text-sky-400" />
+            : <Check size={14} aria-label="Sent" className="text-white/60" />
           )}
         </div>
       </div>
@@ -494,6 +492,7 @@ const ContactItem = ({
 >
   {chat.last_sender_id === currentUserId ? "You: " : ""}
   {chat.last_message || "No messages yet"}
+  {chat.is_friend === false && <span className="ml-2 text-[10px] text-amber-400">Not friends</span>}
 </p>
     </div>
   </div>
@@ -567,6 +566,49 @@ useEffect(() => {
 }, [token]);
 
   
+  const [chatStatus, setChatStatus] = useState(null);
+  const fetchStatus = async () => {
+    if (!receiver_id || document.visibilityState !== "visible") return;
+    try {
+      const res = await axios.get(`${API}/messages/status/${receiver_id}`, { headers: { Authorization: `Bearer ${token}` } });
+      setChatStatus(res.data);
+    } catch (err) {
+      console.error("Status error", err);
+    }
+  };
+  useEffect(() => {
+    fetchStatus();
+    const interval = setInterval(fetchStatus, 3000);
+    return () => clearInterval(interval);
+  }, [receiver_id, token]);
+  // ignore what's left over from the previously open chat
+  const status = chatStatus?.user_id === Number(receiver_id) ? chatStatus : null;
+
+  const askToBeFriends = async () => {
+    try {
+      const url = status.request === "received"
+        ? `${API}/friends/respond/${status.request_id}?action=accept`
+        : `${API}/friends/request/${receiver_id}`;
+      await axios.post(url, {}, { headers: { Authorization: `Bearer ${token}` } });
+    } catch (err) {
+      alert(err.response?.data?.detail || "Could not send the request");
+    }
+    fetchStatus();
+  };
+
+  const removeFriend = async (userId) => {
+    if (!window.confirm(`Remove ${receiver?.name || "this user"} from your friends?`)) return;
+    try {
+      await axios.delete(`${API}/friends/remove/${userId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      navigate("/messages");
+    } catch (err) {
+      console.error("Remove friend error", err);
+      alert("Failed to remove friend");
+    }
+  };
+
   const deleteConversation = async (userId) => {
   try {
     await axios.delete(`${API}/messages/conversation/${userId}`, {
@@ -650,6 +692,7 @@ const fetchUser = async () => {
     const fetchChat = async () => {
   try {
     if (!receiver_id || receiver_id === String(currentUserId)) return;
+    if (document.visibilityState !== "visible") return; // unseen messages aren't "read"
 
     const res = await axios.get(`${API}/messages/${receiver_id}`, {
       headers: { Authorization: `Bearer ${token}` }
@@ -898,7 +941,7 @@ const filteredMessages = messages.filter((msg) => {
 </div>
                   <div>
                     <h2 className="text-sm font-bold text-white leading-tight">{receiver?.name || `User ${receiver_id}`}</h2>
-                    <span className="text-[11px] text-emerald-500 font-medium">online</span>
+                    {status?.online && <span className="text-[11px] text-emerald-500 font-medium">online</span>}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
@@ -991,6 +1034,19 @@ const filteredMessages = messages.filter((msg) => {
         >
           Delete Chat
         </button>
+        {status?.is_friend && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setChatMenuOpen(false);
+              removeFriend(receiver_id);
+            }}
+            className="w-full text-left px-4 py-2 text-sm hover:bg-red-500/10 text-red-400"
+          >
+            Remove Friend
+          </button>
+        )}
       </motion.div>
     )}
   </AnimatePresence>
@@ -1017,6 +1073,19 @@ const filteredMessages = messages.filter((msg) => {
               </div>
 
               {/* Input Area */}
+              {status && !status.is_friend ? (
+              <footer className="p-4 border-t border-slate-800/50 flex items-center justify-center gap-3 text-sm text-slate-400">
+                <span>You're not friends with {receiver?.name || "this user"}.</span>
+                <button
+                  type="button"
+                  onClick={askToBeFriends}
+                  disabled={status.request === "sent"}
+                  className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold disabled:bg-slate-700"
+                >
+                  {status.request === "sent" ? "Request sent" : status.request === "received" ? "Accept request" : "Send request"}
+                </button>
+              </footer>
+              ) : (
               <footer className={`p-3 ${currentTheme.panel}/30 border-t border-slate-800/50`}>
                 <form onSubmit={handleSend} className="max-w-6xl mx-auto flex items-center gap-2">
                     <input
@@ -1089,6 +1158,7 @@ const filteredMessages = messages.filter((msg) => {
                   </button>
                 </form>
               </footer>
+              )}
             </>
           ) : (
             <div className="text-center space-y-4">

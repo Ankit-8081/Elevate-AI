@@ -1,4 +1,5 @@
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useEffect } from "react";
+import axios from "axios";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 
 
@@ -32,7 +33,27 @@ const ProtectedRoute = ({ children }) => {
 };
 
 
+// tells the server this person is online, only while the tab is in front
+const usePresence = () => {
+  useEffect(() => {
+    const ping = () => {
+      const token = localStorage.getItem("token");
+      if (!token || document.visibilityState !== "visible") return;
+      axios.post(`${import.meta.env.VITE_API_BASE_URL}/presence`, {}, { headers: { Authorization: `Bearer ${token}` } })
+        .catch(() => {});
+    };
+    ping();
+    const interval = setInterval(ping, 30000);
+    document.addEventListener("visibilitychange", ping);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", ping);
+    };
+  }, []);
+};
+
 function App() {
+  usePresence();
   return (
     <Suspense fallback={<div className="min-h-screen bg-[#050b14]" />}>
     <Routes>
