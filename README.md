@@ -1,341 +1,231 @@
 # 🚀 Elevate AI
 
-![Frontend](https://img.shields.io/badge/Frontend-React-blue)
+![Frontend](https://img.shields.io/badge/Frontend-React%2019-blue)
 ![Backend](https://img.shields.io/badge/Backend-FastAPI-green)
 ![AI](https://img.shields.io/badge/AI-LangChain-orange)
 ![Database](https://img.shields.io/badge/Database-PostgreSQL-blue)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 ![Deployed](https://img.shields.io/badge/Deployed-Vercel%20%2B%20Render-black)
 
-**Elevate AI** is not just another career tool — it's your **AI-powered career command center**.  
-From resume analysis to interview simulation, it helps you understand where you stand, where you need to go,  
-and exactly how to get there.
+**Elevate AI** is an AI-powered career platform. Analyse your resume, find your skill gaps, follow a learning roadmap, practise interviews with voice, video and live code, search for jobs and connect with other learners, all in one place.
 
-Whether you're a beginner trying to break into tech or someone aiming to level up,  
-Elevate AI acts like a **personal career coach, analyst, and mentor — all in one platform.**
+- **Live app:** [elevate-ai-one.vercel.app](https://elevate-ai-one.vercel.app)
+- **API docs:** [elevate-ai-kwat.onrender.com/docs](https://elevate-ai-kwat.onrender.com/docs)
 
----
-
-## 🌐 Live Demo
-
-- **Frontend:** [https://elevate-ai-one.vercel.app](https://elevate-ai-one.vercel.app)
-- **Backend API:** [https://elevate-ai-kwat.onrender.com/docs](https://elevate-ai-kwat.onrender.com/docs)
+> The backend runs on a free tier, so the first request after a quiet spell can take up to a minute.
 
 ---
 
-## 🚀 Key Highlights
+## ✨ Features
 
-- ⚡ End-to-end AI-driven career platform  
-- 🧠 Multi-LLM integration (Groq + Gemini + Tavily)  
-- 📊 Real-time skill gap analysis  
-- 🎥 Computer vision-based interview feedback  
-- 🌐 Full-stack platform with integrated social + career ecosystem  
-- ☁️ Fully deployed on cloud (Vercel + Render + Neon PostgreSQL)
+### 📄 Resume tools
+- **Resume analyser:** upload a PDF and get your skills, gaps and suggestions for a target role
+- **Resume builder:** fill in your details (CGPA, GPA or percentage) and refine the result by chatting with AI
 
----
+### 🎥 AI interview simulator
+- Five questions for any job title, getting harder or easier based on your answers
+- Answer by typing or speaking, with live text while you talk
+- Coding questions open a split screen with a code editor you can run
+- Strict scoring per answer, plus overall feedback at the end
+- Body language feedback from your camera (optional)
 
-## 📌 What Problem Does It Solve?
+### 💻 Code editor
+- 14 languages: Python, JavaScript, TypeScript, C, C++, Java, C#, Go, Rust, Kotlin, Swift, PHP, Ruby and SQL
+- Program input, output and errors, with code run in an external sandbox
+- Separate run limits for interviews, so practice never blocks an interview
 
-Most people don't know:
+### 🤖 AI career assistant
+- Saved chat history with separate conversations
+- Answers that take your profile into account
+- Voice input
 
-- What skills they actually have  
-- What skills they are missing  
-- How far they are from their target job  
-- What to do next  
+### 🗺️ Roadmap and dashboard
+- Role-specific learning paths with resources
+- Skill tracking, readiness score and login streak
 
-Elevate AI bridges this gap by converting raw resume data into **clear, actionable career insights**.
+### 🔍 Job search
+- Results from LinkedIn, Naukri and the web
 
----
-
-## 💡 Why Elevate AI?
-
-Most career platforms either provide learning resources *or* job listings — but rarely connect the dots.
-
-Elevate AI is designed to solve the **entire career loop**:
-
-- 📄 Understand your current state (Resume Analysis)  
-- 📊 Measure your readiness (Dashboard)  
-- 🧠 Get intelligent guidance (AI Assistant)  
-- 🗺️ Follow a structured path (Roadmap Generator)  
-- 🎥 Practice real-world scenarios (Interview Simulator)  
-- 🌐 Apply and grow (Job Finder + Social Layer)  
-
-It's not just a tool — it's a **continuous career improvement system**.
+### 👥 Social
+- Profiles, feed, likes, comments and leaderboard
+- Friends, private messages with attachments, online status and read receipts
+- Privacy switches for online status and read receipts
 
 ---
 
-## ✨ Core Features
-
-### 📄 Resume Intelligence Engine
-- Smart parsing of resumes (skills, projects, certifications)  
-- Target job-based skill gap analysis  
-- Actionable improvement suggestions  
-
-### 📊 Career Dashboard
-- Market readiness score  
-- Skill inventory & tracking  
-- Progress visualization  
-- Login streak  
-
-### 🤖 AI Career Assistant
-- Persistent memory + history  
-- Context-aware responses  
-- Profile-aware guidance  
-
-### 🗺️ Roadmap Generator
-- Role-specific learning paths  
-- Curated learning resources  
-- API-powered recommendations  
-
-### 🎥 AI Interview Simulator
-- Video-based analysis  
-- Posture, eye contact, confidence tracking  
-- Role-specific question generation  
-- Structured feedback  
-
-### 🧾 AI Resume Builder
-- Build resumes from scratch  
-- Real-time AI editing  
-- Conversational modifications  
-
-### 🌐 Smart Job Aggregator
-- Multi-platform job search  
-- Aggregated listings  
-- Keyword-based discovery  
-
-### 👥 Social Layer
-- Profiles and feeds  
-- Leaderboards  
-- Friend system & messaging  
-
----
-
-## 🧠 System Architecture
-
-Elevate AI follows a **modular AI-driven client-server architecture**:
-
-### 🔹 Frontend (React + Vite)
-- Handles UI/UX  
-- Communicates via REST APIs  
-- Real-time updates  
-- Deployed on **Vercel**
-
-### 🔹 Backend (FastAPI)
-- Core logic and APIs  
-- Authentication (JWT)  
-- Resume + job processing  
-- Deployed on **Render**
-
-### 🔹 AI Layer (LangChain)
-- Agentic workflows  
-- Context memory  
-- Multi-API orchestration  
-
-### 🔹 External APIs
-- **Groq** → reasoning, roadmap generation, interview questions  
-- **Tavily** → retrieval of learning resources  
-- **Gemini** → video + resume analysis  
-- **Apify** → scraping job listings from platforms like Naukri  
-- **SerpAPI** → fetching job results from web search (Google Jobs, etc.)
-
-### 🔹 Database (PostgreSQL via Neon) ✨ *Upgraded from SQLite*
-- User data, resumes, chats  
-- Social features  
-- Cloud-hosted, persistent, scalable
-
-### 🔹 Authentication
-- JWT-based auth  
-- bcrypt password hashing  
-
-**Flow:**  
-User → Frontend (Vercel) → Backend (Render) → AI Layer → External APIs → Neon PostgreSQL
-
----
-
-## 🛠️ Tech Stack
+## 🛠️ Tech stack
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | React + Vite + Tailwind CSS |
-| **Backend** | FastAPI (Python) |
-| **Database** | PostgreSQL (Neon) |
-| **Auth** | JWT + bcrypt |
-| **AI** | LangChain + LangGraph |
-| **APIs** | Groq, Tavily, Gemini, Apify, SerpAPI |
-| **Deployment** | Vercel (Frontend) + Render (Backend) |
+| Frontend | React 19, Vite 7, React Router 7, Tailwind CSS, CodeMirror |
+| Backend | FastAPI (Python 3.11) |
+| Database | PostgreSQL on Neon |
+| Auth | JWT and bcrypt |
+| AI frameworks | LangChain, LangGraph |
+| File storage | Cloudinary |
+| Hosting | Vercel (frontend), Render (backend) |
+
+| External service | Used for |
+|---|---|
+| Groq (`gpt-oss`) | Chat, interview questions and scoring, roadmap, resume builder |
+| Groq (Whisper) | Speech to text |
+| Google Gemini | Resume analysis, video feedback |
+| Tavily | Finding learning resources |
+| OnlineCompiler.io | Running code |
+| Apify, SerpAPI | Job listings |
 
 ---
 
-## ⚙️ Installation
+## 🧠 Architecture
 
-### 1. Clone the Repository
+```
+Browser ── React app (Vercel)
+              │  REST + JWT
+              ▼
+        FastAPI (Render) ──► Groq, Gemini, Tavily, OnlineCompiler, Apify, SerpAPI
+              │
+              ├──► Neon PostgreSQL   (users, chats, messages, roadmaps)
+              └──► Cloudinary        (images, resumes, attachments)
+```
+
+---
+
+## ⚙️ Run it locally
+
+**You need:** Python 3.11, Node.js 20.19 or newer, and a PostgreSQL database (a free [Neon](https://neon.tech) project works).
+
+### 1. Clone
+
 ```bash
 git clone https://github.com/Ankit-8081/Elevate-AI.git
 cd Elevate-AI
 ```
 
-### 2. Backend Setup
+### 2. Backend
+
 ```bash
 cd Backend
 python -m venv venv
-```
 
-#### Activate the environment
-```bash
-# Windows
-venv\Scripts\activate
+# Windows (Git Bash)
+source venv/Scripts/activate
+# Windows (Command Prompt): venv\Scripts\activate
+# Linux / macOS: source venv/bin/activate
 
-# Linux / Mac
-source venv/bin/activate
-```
-
-#### Install dependencies
-```bash
 pip install -r requirements.txt
 ```
 
-#### Running the backend server
-```bash
-uvicorn main:app --reload
+Create `Backend/.env`:
+
+```env
+# Required
+DATABASE_URL=your_postgresql_connection_string
+SECRET_KEY=a_long_random_string
+GOOGLE_API_KEY=your_gemini_key
+GROQ_API_KEY=your_groq_key
+TAVILY_API_KEY=your_tavily_key
+
+# Optional: the related feature is limited without it
+ONLINECOMPILER_API_KEY=your_onlinecompiler_key   # running code
+CLOUDINARY_URL=your_cloudinary_url               # without it, uploads stay on local disk
+APIFY_TOKEN=your_apify_token                     # Naukri jobs
+Serp_API_Key=your_serpapi_key                    # web job results
 ```
 
-### 3. Frontend Setup
+Start it. The database tables are created on first run.
+
 ```bash
-cd ..
+python -m uvicorn main:app --reload
+```
+
+### 3. Frontend
+
+In a second terminal, from the project root, create `.env`:
+
+```env
+VITE_API_BASE_URL=http://localhost:8000
+```
+
+Then:
+
+```bash
 npm install
 npm run dev
 ```
 
-### 4. Environment Variables
+Open [http://localhost:5173](http://localhost:5173).
 
-**Backend (`Backend/.env`):**
-```
-DATABASE_URL=your_postgresql_connection_string
-GOOGLE_API_KEY=your_gemini_key
-GROQ_API_KEY=your_groq_key
-TAVILY_API_KEY=your_tavily_key
-APIFY_TOKEN=your_apify_token
-Serp_API_Key=your_serpapi_key
-SECRET_KEY=your_secret_key
-```
-
-**Frontend (`.env` in project root):**
-```
-VITE_API_BASE_URL=http://localhost:8000
-```
-
----
-
-## 🚀 Usage
-
-- Create an account  
-- Upload your resume  
-- Choose your target role  
-- Analyze your skill gap  
-- Follow your personalized roadmap  
-- Practice interviews & improve  
-
----
-
-## 📸 Demo / Screenshots
-
-### 📊 Dashboard
-![Dashboard](assets/dashboard.jpeg)
-
-### 📄 Resume Analysis
-![Resume Analysis](assets/resume_analyse.jpeg)
-
-### 📈 Resume Insights
-![Resume Insights](assets/resume_insights.jpeg)
-
-### 🧾 Resume Builder
-![Resume Builder](assets/resume_editor.jpeg)
-
-### 🗺️ Roadmap Generator
-![Roadmap](assets/roadmap.jpeg)
-
-### 🎥 AI Interview Simulator
-![Interview](assets/interview.jpeg)
-
-### 🔍 Job Finder
-![Jobs](assets/findjobs.jpeg)
-
-### 👤 User Profile
-![Profile](assets/profile.jpeg)
-
-### 💬 Messaging
-![Messaging](assets/message.jpeg)
-
-### 🌐 Community Feed
-![Feed](assets/feed.jpeg)
-
----
-
-## 📁 Project Structure
-
-```
-/Elevate-AI
-│
-├── Backend/
-│   ├── agentic_workflow/
-│   │   └── resume_builder_agent/
-│   │       ├── builder.py
-│   │       ├── main.py
-│   │       ├── memory.py
-│   │       └── middleware.py
-│   ├── profile_images/
-│   ├── resume/
-│   ├── uploads/
-│   ├── main.py
-│   ├── chatbot.py
-│   ├── chatbot_service.py
-│   ├── interview_ai.py
-│   ├── models.py
-│   ├── resume_analyse.py
-│   ├── Roadmap.py
-│   ├── web_scraping.py
-│   ├── requirements.txt
-│   └── runtime.txt
-│
-├── src/
-│   ├── pages/
-│   └── components/
-├── assets/
-│
-├── .gitignore
-├── vercel.json
-├── eslint.config.js
-├── index.html
-├── package.json
-├── tailwind.config.js
-├── vite.config.js
-└── README.md
-```
+> Never commit `.env` files. Use a separate database (for example a Neon branch) for local testing.
 
 ---
 
 ## ☁️ Deployment
 
-This project is fully deployed using a free-tier cloud stack:
-
-| Service | Provider | Purpose |
-|---|---|---|
-| Frontend | Vercel | React app hosting |
-| Backend | Render | FastAPI server |
-| Database | Neon | PostgreSQL hosting |
+- **Backend:** Render reads `render.yaml`. Add the backend variables above in the Render dashboard.
+- **Frontend:** import the repository into Vercel and set `VITE_API_BASE_URL` to your backend URL.
+- **Database:** Neon. Keep it in the same region as the backend.
 
 ---
 
-## 📊 Future Improvements
+## ⚠️ Current limitations
 
-- Real-time notifications and WebSocket integration  
-- Advanced AI personalization using long-term user behavior tracking  
-- Resume scoring based on real recruiter datasets  
-- Browser extension for one-click job saving & tracking  
-- Mobile application (React Native / Flutter)  
-- Integration with LinkedIn profile import  
-- AI mock interview with voice-based interaction  
-- Deployment with Docker + CI/CD pipeline  
+- Interview sessions and rate limits are held in memory, so a server restart resets them
+- Interview results are not saved after you leave the page
+- There is no password reset yet
+- Code you run is sent to a third-party sandbox
+- The interview coding screen is designed for laptops and desktops
+
+---
+
+## 📸 Screenshots
+
+| Dashboard | Resume analysis |
+|---|---|
+| ![Dashboard](assets/dashboard.jpeg) | ![Resume analysis](assets/resume_analyse.jpeg) |
+| **Resume insights** | **Resume builder** |
+| ![Resume insights](assets/resume_insights.jpeg) | ![Resume builder](assets/resume_editor.jpeg) |
+| **Roadmap** | **Interview** |
+| ![Roadmap](assets/roadmap.jpeg) | ![Interview](assets/interview.jpeg) |
+| **Job search** | **Profile** |
+| ![Job search](assets/findjobs.jpeg) | ![Profile](assets/profile.jpeg) |
+| **Messages** | **Feed** |
+| ![Messages](assets/message.jpeg) | ![Feed](assets/feed.jpeg) |
+
+---
+
+## 📁 Project structure
+
+```
+Elevate-AI/
+├── Backend/
+│   ├── main.py              # API routes and database setup
+│   ├── auth.py              # signup, login, rate limits
+│   ├── db.py                # database connection pool
+│   ├── interview_ai.py      # questions, scoring, speech, video
+│   ├── code_runner.py       # code execution
+│   ├── presence.py          # online status and privacy
+│   ├── storage.py           # file storage
+│   ├── chatbot.py, chatbot_service.py
+│   ├── resume_analyse.py, Roadmap.py, web_scraping.py
+│   └── agentic_workflow/    # resume builder agent
+├── src/
+│   ├── pages/
+│   └── components/
+├── assets/                  # screenshots
+├── render.yaml
+└── vercel.json
+```
+
+---
+
+## 📊 Future improvements
+
+- Password reset by email
+- Chatbot replies that appear as they are written
+- Rename and search past chats
+- Real-time messages with WebSockets
+- Saved interview history
+- Mobile app
 
 ---
 
@@ -343,19 +233,14 @@ This project is fully deployed using a free-tier cloud stack:
 
 Contributions are welcome. Fork the repository and open a pull request.
 
----
-
 ## 📄 License
 
-This project is licensed under the **MIT License**.  
-You are free to use, modify, and distribute this software with proper attribution.
-
----
+Released under the [MIT License](LICENSE).
 
 ## 👤 Team
 
-- **Aayush Thakur** – Frontend Development, UI/UX  
-- **Shreyansh Kushwaha** – Backend Development, Authentication  
-- **Prateek Rastogi** – AI Integration (Chatbot, Roadmap, etc.)  
-- **Rasika Kajale** – Database and Creative Direction  
-- **Ankit** – Cloud Deployment, Database Migration (SQLite → PostgreSQL), DevOps
+- **Aayush Thakur**: Frontend development, UI/UX
+- **Shreyansh Kushwaha**: Backend development, authentication
+- **Prateek Rastogi**: AI integration (chatbot, roadmap and more)
+- **Rasika Kajale**: Database and creative direction
+- **Ankit**: Cloud deployment, database migration (SQLite → PostgreSQL), DevOps
