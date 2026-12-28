@@ -27,8 +27,9 @@ from dotenv import load_dotenv
 # ── Internal modules ──
 import storage
 import presence
+import code_runner
 from Roadmap import Roadmap
-from interview_ai import generate_question, evaluate_answer, analyze_video, transcribe
+from interview_ai import generate_question, evaluate_answer, analyze_video, transcribe, split_coding, INTERVIEW_SESSIONS
 from groq import RateLimitError
 from models import InterviewStart
 from chatbot_service import ask_bot
@@ -66,6 +67,7 @@ app.add_middleware(
 # ── Register auth router ──
 app.include_router(auth_router)
 app.include_router(presence.router)
+app.include_router(code_runner.router)
 
 # ─────────────────────────────────────────────
 # UPLOADS
@@ -698,23 +700,22 @@ def delete_chat(chat_id: int, credentials: HTTPAuthorizationCredentials = Depend
 
 
 # ── Interview ─────────────────────────────────
-INTERVIEW_SESSIONS = {}
 INTERVIEW_LENGTH = 5
 
 AI_LIMIT = "The AI's usage limit is reached for now. Please try again later."
 
 @app.post("/interview/start", dependencies=[limited("/interview/start", 10)])
-def start_interview(data: InterviewStart):
+def start_interview(data: InterviewStart, credentials: HTTPAuthorizationCredentials = Depends(security)):
     session_id = str(uuid.uuid4())
     try:
-        question = generate_question(role=data.role, difficulty=data.difficulty)
+        question, coding = split_coding(generate_question(role=data.role, difficulty=data.difficulty))
     except RateLimitError:
         raise HTTPException(status_code=429, detail=AI_LIMIT)
     INTERVIEW_SESSIONS[session_id] = {
-        "role": data.role, "difficulty": data.difficulty,
+        "user": verify_token(credentials.credentials), "role": data.role, "difficulty": data.difficulty,
         "question_number": 1, "questions": [question], "answers": [], "scores": [],
     }
-    return {"session_id": session_id, "question": question, "difficulty": data.difficulty, "question_number": 1}
+    return {"session_id": session_id, "question": question, "difficulty": data.difficulty, "question_number": 1, "coding": coding}
 
 
 @app.post("/interview/transcribe", dependencies=[limited("/interview/transcribe", 10)])
@@ -729,7 +730,7 @@ def transcribe_answer(audio: UploadFile = File(...)):
 @app.post("/interview/submit", dependencies=[limited("/interview/submit", 10)])
 def submit_answer(
     session_id: str = Form(...),
-    answer: str = Form(..., max_length=8000),
+    answer: str = Form(..., max_length=12000),
     video: UploadFile = File(None),
 ):
     session = INTERVIEW_SESSIONS.get(session_id)
@@ -751,6 +752,7 @@ def submit_answer(
         next_difficulty = "Hard" if score > 80 else "Easy" if score < 40 else "Medium"
         if not last and not next_question:  # the model skipped the marker
             next_question = generate_question(role=session["role"], difficulty=next_difficulty)
+        next_question, next_coding = split_coding(next_question)
     except RateLimitError:
         raise HTTPException(status_code=429, detail=AI_LIMIT)
 
@@ -767,6 +769,7 @@ def submit_answer(
 
     session["answers"].append(answer)
     session["scores"].append(score)
+    session["done"] = last
     if not last:
         session["difficulty"] = next_difficulty
         session["questions"].append(next_question)
@@ -777,6 +780,7 @@ def submit_answer(
         "score": score,
         "video_feedback": video_feedback,
         "next_question": None if last else next_question,
+        "next_coding": not last and next_coding,
         "overall": result["overall"] if last else None,
         "difficulty": next_difficulty,
         "question_number": session["question_number"],

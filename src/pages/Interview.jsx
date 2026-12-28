@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Video,
@@ -10,12 +10,15 @@ import {
   Lightbulb,
   RotateCcw,
   Briefcase,
-  Search
+  Search,
+  Code2
 } from 'lucide-react';
 import Sidebar from '../components/sidebar';
 import Reply from '../components/Reply';
+import { LANGUAGES, NEW_CODE, codeOf } from '../components/languages';
 
 const API = import.meta.env.VITE_API_BASE_URL;
+const CodeRunner = lazy(() => import('../components/CodeRunner')); // only loaded when the editor opens
 const Badge = ({ children, variant = 'default' }) => {
   const styles = {
     default: "bg-white/10 text-slate-300",
@@ -38,12 +41,15 @@ const GlassCard = ({ children, className = "", style = {} }) => (
   </div>
 );
 
-const WebcamPreview = ({ onStream }) => {
+const WebcamPreview = ({ onStream, compact }) => {
   const videoRef = useRef(null);
   const [isCameraOn, setIsCameraOn] = useState(true);
+  const [blocked, setBlocked] = useState(false); // permission denied, or no camera
+  const live = isCameraOn && !blocked;
   useEffect(() => {
     let stream = null;
     let closed = false;
+    setBlocked(false);
     if (isCameraOn) {
       navigator.mediaDevices?.getUserMedia({ video: true })
         .then(s => {
@@ -52,7 +58,10 @@ const WebcamPreview = ({ onStream }) => {
           if (videoRef.current) videoRef.current.srcObject = s;
           onStream(s);
         })
-        .catch(err => console.error("Media error:", err));
+        .catch(err => {
+          console.error("Media error:", err);
+          if (!closed) setBlocked(true);
+        });
     }
     return () => {
       closed = true;
@@ -63,25 +72,25 @@ const WebcamPreview = ({ onStream }) => {
 
   return (
     <GlassCard className="relative overflow-hidden aspect-video bg-black flex items-center justify-center">
-      {isCameraOn ? (
+      {live ? (
         <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
       ) : (
         <div className="flex flex-col items-center gap-3 text-slate-500">
-          <VideoOff size={32} strokeWidth={1.5} />
-          <span className="text-xs">Camera is off</span>
+          {!compact && <VideoOff size={32} strokeWidth={1.5} />}
+          <span className={compact ? "text-[10px]" : "text-xs"}>{blocked ? "Camera blocked" : "Camera is off"}</span>
         </div>
       )}
-      <div className="absolute top-3 left-3 flex items-center gap-2 bg-black/40 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10">
+      <div className={`absolute ${compact ? "top-1 left-1" : "top-3 left-3"} flex items-center gap-2 bg-black/40 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10`}>
         <motion.div
-          animate={{ opacity: isCameraOn ? [1, 0.5, 1] : 0.2 }}
+          animate={{ opacity: live ? [1, 0.5, 1] : 0.2 }}
           transition={{ duration: 1.5, repeat: Infinity }}
-          className={`w-1.5 h-1.5 rounded-full ${isCameraOn ? 'bg-red-500' : 'bg-slate-500'}`}
+          className={`w-1.5 h-1.5 rounded-full ${live ? 'bg-red-500' : 'bg-slate-500'}`}
         />
         <span className="text-[9px] font-bold uppercase tracking-wider text-white">
-          {isCameraOn ? 'Live' : 'Paused'}
+          {live ? 'Live' : 'Off'}
         </span>
       </div>
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2">
+      <div className={`absolute ${compact ? "bottom-1 right-1" : "bottom-3 left-1/2 -translate-x-1/2"}`}>
         <button
           onClick={() => setIsCameraOn(!isCameraOn)}
           aria-label={isCameraOn ? "Turn camera off" : "Turn camera on"}
@@ -228,6 +237,9 @@ export default function InterviewSimulator() {
   const [cameraStream, setCameraStream] = useState(null);
 
   const [liveText, setLiveText] = useState("");
+  const [coding, setCoding] = useState(false); // split screen with the editor
+  const [nextCoding, setNextCoding] = useState(false);
+  const [codeState, setCodeState] = useState(NEW_CODE);
 
   const videoRef = useRef(null); // { recorder, chunks } for the current question
   const micRef = useRef(null);
@@ -327,6 +339,7 @@ export default function InterviewSimulator() {
         { "Content-Type": "application/json" });
       setSessionId(data.session_id);
       setQuestion(data.question);
+      setCoding(!!data.coding);
       setDifficulty(data.difficulty);
       setQuestionNumber(data.question_number);
     } catch (err) {
@@ -336,22 +349,36 @@ export default function InterviewSimulator() {
     }
   };
 
+  const code = codeOf(codeState);
+  const hasCode = !!code.trim() && code !== LANGUAGES[codeState.language].template;
+  const fullAnswer = () => {
+    if (!hasCode) return answer;
+    const output = codeState.lastRun?.code === code ? `\n\nOutput when run:\n${codeState.lastRun.output}` : "";
+    return `${answer}\n\nCode (${LANGUAGES[codeState.language].name}):\n${code}${output}`.trim();
+  };
+
   const submitAnswer = async () => {
+    const submitted = fullAnswer();
+    if (submitted.length > 12000) {
+      setError("Your answer and code are too long to submit. Please shorten them.");
+      return;
+    }
     setIsAnalyzing(true);
     setError("");
     try {
       const videoBlob = await stopVideo();
       const formData = new FormData();
       formData.append("session_id", sessionId);
-      formData.append("answer", answer);
+      formData.append("answer", submitted);
       if (videoBlob) formData.append("video", videoBlob, "recording");
 
       const data = await post("/interview/submit", formData);
       setAnalysis(data.analysis);
-      setHistory(prev => [...prev, { question, answer, score: data.score, analysis: data.analysis, video: data.video_feedback }]);
+      setHistory(prev => [...prev, { question, answer: submitted, score: data.score, analysis: data.analysis, video: data.video_feedback }]);
       setOverall(data.overall || "");
       setVideoFeedback(data.video_feedback);
       setNextQuestion(data.next_question);
+      setNextCoding(!!data.next_coding);
       setNextQuestionNumber(data.question_number);
       setNextDifficulty(data.difficulty);
       setShowNextButton(true);
@@ -368,9 +395,11 @@ export default function InterviewSimulator() {
     }
     videoRef.current = null;
     setQuestion(nextQuestion);
+    setCoding(nextCoding);
     setQuestionNumber(nextQuestionNumber);
     setDifficulty(nextDifficulty);
     setAnswer("");
+    setCodeState(current => ({ ...NEW_CODE, language: current.language }));
     setAnalysis(null);
     setVideoFeedback(null);
     setShowNextButton(false);
@@ -387,6 +416,8 @@ export default function InterviewSimulator() {
     setShowNextButton(false);
     setInterviewFinished(false);
     setHistory([]);
+    setCoding(false);
+    setCodeState(NEW_CODE);
     setOverall("");
     setError("");
   };
@@ -429,9 +460,9 @@ export default function InterviewSimulator() {
             animate={{ opacity: 1, y: 0 }}
             className="grid grid-cols-12 gap-5 flex-1 min-h-0"
           >
-            <div className="col-span-4 flex flex-col gap-5 min-h-0">
-              <WebcamPreview onStream={setCameraStream} />
-              <GlassCard className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            <div className={coding ? "fixed top-3 right-6 w-32 z-20" : "col-span-4 flex flex-col gap-5 min-h-0"}>
+              <WebcamPreview onStream={setCameraStream} compact={coding} />
+              <GlassCard className={`flex-1 flex-col min-h-0 overflow-hidden ${coding ? "hidden" : "flex"}`}>
                 <div className="p-4 border-b border-white/5 flex items-center gap-2 text-slate-300 font-medium text-xs">
                   <Lightbulb size={14} className="text-amber-400" />
                   AI Coaching
@@ -448,7 +479,7 @@ export default function InterviewSimulator() {
             </div>
 
             <div className="col-span-4 flex flex-col gap-5 min-h-0">
-              <GlassCard style={{ minHeight: '160px' }} className="p-5 relative flex flex-col justify-center overflow-y-auto max-h-[60%] custom-dark-scrollbar">
+              <GlassCard style={{ minHeight: '160px' }} className={`p-5 relative flex flex-col overflow-y-auto custom-dark-scrollbar ${coding ? "flex-1" : "justify-center max-h-[60%]"}`}>
                 {question ? (
                   <>
                     <div className="absolute top-5 right-5">
@@ -469,7 +500,7 @@ export default function InterviewSimulator() {
                 )}
               </GlassCard>
 
-              <GlassCard className="p-4 shrink-0">
+              <GlassCard className={`p-4 shrink-0 ${coding ? "hidden" : ""}`}>
                 <div className="flex items-center gap-2 mb-3 text-slate-300 font-medium text-xs">
                   <Briefcase size={14} className="text-slate-400" />
                   Target Job
@@ -497,25 +528,36 @@ export default function InterviewSimulator() {
               </GlassCard>
             </div>
 
-            <div className="col-span-4 flex flex-col gap-5 min-h-0">
-              <GlassCard className="flex-1 flex flex-col overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-white/5 bg-white/[0.02]">
-                  <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Your Answer</span>
+            <div className={`${coding ? "col-span-8" : "col-span-4"} flex flex-col gap-5 min-h-0`}>
+              <GlassCard className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                <div className="px-4 py-2 border-b border-white/5 bg-white/[0.02] flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-300">{coding ? "Code editor" : "Your answer"}</span>
+                  {question && <button type="button" onClick={() => setCoding(!coding)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold">
+                    <Code2 size={14} /> {coding ? "Hide editor" : "Open code editor"}
+                  </button>}
                 </div>
-                <div className="flex-1 overflow-y-auto custom-dark-scrollbar border-b border-white/5">
+                {coding && (
+                  <div className="flex-1 min-h-0 overflow-y-auto custom-dark-scrollbar border-b border-white/5 p-3">
+                    <Suspense fallback={<p className="text-xs text-slate-500">Loading editor...</p>}>
+                      <CodeRunner key={questionNumber} value={codeState} onChange={setCodeState} height="45vh" sessionId={sessionId} />
+                    </Suspense>
+                  </div>
+                )}
+                <div className={`border-b border-white/5 ${coding ? "h-20 shrink-0" : "flex-1 overflow-y-auto custom-dark-scrollbar"}`}>
                   <textarea
                     value={liveText ? `${answer} ${liveText}`.trim() : answer}
                     readOnly={!!liveText}
                     onChange={(e) => setAnswer(e.target.value)}
-                    placeholder="Type your answer, or click Record answer and speak..."
+                    placeholder={coding ? "Explain your approach (type it, or click Record answer)..." : "Type your answer, or click Record answer and speak..."}
                     aria-label="Your answer"
-                    className="w-full h-full min-h-[150px] bg-transparent p-4 outline-none resize-none text-[13px] leading-relaxed text-slate-300 placeholder:text-slate-600"
+                    className={`w-full h-full ${coding ? "" : "min-h-[150px]"} bg-transparent p-4 outline-none resize-none text-[13px] leading-relaxed text-slate-300 placeholder:text-slate-600`}
                   />
                 </div>
-                <div className="h-1/3 overflow-y-auto custom-dark-scrollbar p-4 bg-black/10">
+                <div className={`h-1/3 shrink-0 overflow-y-auto custom-dark-scrollbar p-4 bg-black/10 ${coding && !analysis ? "hidden" : ""}`}>
                   {analysis ? <AnalysisDisplay analysis={analysis} /> : <div className="text-[10px] text-slate-500 italic">Analysis will appear here.</div>}
+                  {coding && videoFeedback && <div className="mt-3 text-[11px] text-slate-400"><Reply>{videoFeedback}</Reply></div>}
                 </div>
-                <div className="p-3 border-t border-white/5 space-y-2">
+                <div className={`p-3 border-t border-white/5 gap-2 ${coding ? "grid grid-cols-2" : "flex flex-col"}`}>
                   {sessionId && !showNextButton && !isAnalyzing && (
                     <button type="button" onClick={toggleRecording} disabled={isTranscribing} className={`w-full py-2.5 text-xs font-bold rounded-lg flex items-center justify-center gap-2 border disabled:opacity-50 ${isRecording ? 'bg-red-500/20 text-red-300 border-red-500/30' : 'bg-white/5 text-slate-200 border-white/10 hover:bg-white/10'}`}>
                       {isRecording ? <><Square size={14} /> Stop recording</> : <><Mic size={14} /> {isTranscribing ? "Converting to text..." : "Record answer"}</>}
@@ -531,7 +573,7 @@ export default function InterviewSimulator() {
                         {nextQuestion ? "Next Question" : "See results"} <ChevronRight size={14} />
                       </button>
                   ) : (
-                    <button onClick={submitAnswer} disabled={!sessionId || !answer.trim() || isRecording || isTranscribing} className="w-full py-2.5 bg-white text-black text-xs font-bold rounded-lg hover:bg-slate-200 flex items-center justify-center gap-2 disabled:opacity-50 transition-all">
+                    <button onClick={submitAnswer} disabled={!sessionId || !(answer.trim() || hasCode) || isRecording || isTranscribing} className="w-full py-2.5 bg-white text-black text-xs font-bold rounded-lg hover:bg-slate-200 flex items-center justify-center gap-2 disabled:opacity-50 transition-all">
                       Submit Answer <ChevronRight size={14} />
                     </button>
                   )}
@@ -544,4 +586,4 @@ export default function InterviewSimulator() {
       </main>
     </div>
   );
-}
+}

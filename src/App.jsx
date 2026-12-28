@@ -9,6 +9,7 @@ const Login = lazy(() => import("./pages/Login"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const ResumeAnalyzer = lazy(() => import("./pages/ResumeAnalyzer"));
 const Interview = lazy(() => import("./pages/Interview"));
+const CodeEditor = lazy(() => import("./pages/CodeEditor"));
 const FindJobs = lazy(() => import("./pages/Find_jobs"));
 const ResumeBuilder = lazy(() => import("./pages/ResumeBuilder"));
 const SkillRoadmap = lazy(() => import("./pages/Roadmap"));
@@ -87,6 +88,15 @@ function App() {
         element={
           <ProtectedRoute>
             <ResumeAnalyzer />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/code"
+        element={
+          <ProtectedRoute>
+            <CodeEditor />
           </ProtectedRoute>
         }
       />
