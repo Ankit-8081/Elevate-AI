@@ -21,6 +21,8 @@ services:
 
       - key: GROQ_API_KEY
         sync: false
+      - key: ONLINECOMPILER_API_KEY
+        sync: false
 
       - key: TAVILY_API_KEY
         sync: false

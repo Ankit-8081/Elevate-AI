@@ -78,13 +78,13 @@ def check_file_token(name: str, token: str):
 # shortcut: in-memory, per process and reset on restart; use Redis if running several instances
 _hits = defaultdict(deque)
 
-def rate_limit(key, limit: int, window: int = 60):
+def rate_limit(key, limit: int, window: int = 60, detail: str = "Too many requests, try again in a minute"):
     now = time.monotonic()
     hits = _hits[key]
     while hits and now - hits[0] >= window:
         hits.popleft()
     if len(hits) >= limit:
-        raise HTTPException(status_code=429, detail="Too many requests, try again in a minute")
+        raise HTTPException(status_code=429, detail=detail)
     hits.append(now)
 
 def limited(name: str, limit: int, daily: int = 500):
