@@ -93,7 +93,7 @@ const FriendsPopup = ({ onClose, navigate }) => {
       fetchFriends().catch(console.error);
     };
     refresh();
-    const interval = setInterval(refresh, 5000);
+    const interval = setInterval(() => document.hidden || refresh(), 5000);
     return () => clearInterval(interval);
   }, []);
   useEffect(() => {
@@ -556,7 +556,7 @@ const currentTheme = THEMES[theme] || THEMES.dark;
 
   fetchRequestsCount();
 
-  const interval = setInterval(fetchRequestsCount, 5000);
+  const interval = setInterval(() => document.hidden || fetchRequestsCount(), 5000);
   return () => clearInterval(interval);
 }, [token]);
 useEffect(() => {
@@ -578,7 +578,7 @@ useEffect(() => {
   };
   useEffect(() => {
     fetchStatus();
-    const interval = setInterval(fetchStatus, 3000);
+    const interval = setInterval(() => document.hidden || fetchStatus(), 3000);
     return () => clearInterval(interval);
   }, [receiver_id, token]);
   // ignore what's left over from the previously open chat
@@ -663,7 +663,7 @@ useEffect(() => {
       } catch (err) { console.error("Inbox error", err); }
     };
     fetchInbox();
-    const inv = setInterval(fetchInbox, 5000);
+    const inv = setInterval(() => document.hidden || fetchInbox(), 5000);
     return () => clearInterval(inv);
   }, [token]);
 
@@ -710,7 +710,7 @@ const fetchUser = async () => {
   }
 };
     fetchChat();
-    const interval = setInterval(fetchChat, 3000);
+    const interval = setInterval(() => document.hidden || fetchChat(), 3000);
     return () => clearInterval(interval);
   }, [receiver_id, token]);
 

@@ -157,6 +157,14 @@ Open [http://localhost:5173](http://localhost:5173).
 
 > Never commit `.env` files. Use a separate database (for example a Neon branch) for local testing.
 
+### 4. Tests
+
+From the `Backend` folder. No database or API keys are needed.
+
+```bash
+python -m unittest discover tests
+```
+
 ---
 
 ## ☁️ Deployment
