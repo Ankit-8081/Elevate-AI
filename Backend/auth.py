@@ -98,6 +98,18 @@ def limited(name: str, limit: int, daily: int = 500):
 # ─────────────────────────────────────────────
 # HELPER
 # ─────────────────────────────────────────────
+def load_roadmap(text):
+    """Saved roadmaps are user data: skip anything malformed so one account can't break shared pages."""
+    try:
+        stages = json.loads(text or "[]")
+        return [
+            {**stage, "skills": [s for s in stage["skills"] if isinstance(s, dict) and "name" in s and "status" in s]}
+            for stage in stages
+            if isinstance(stage, dict) and "title" in stage and isinstance(stage.get("skills"), list)
+        ]
+    except (ValueError, TypeError):
+        return []
+
 def get_next_milestone(roadmap):
     if not roadmap:
         return None
@@ -240,7 +252,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
         raise HTTPException(status_code=404, detail="User not found")
 
     resume_analysis = json.loads(user["resume_analysis"]) if user["resume_analysis"] else None
-    roadmap = json.loads(user["roadmap"]) if user["roadmap"] else []
+    roadmap = load_roadmap(user["roadmap"])
 
     completed_modules = sum(
         1

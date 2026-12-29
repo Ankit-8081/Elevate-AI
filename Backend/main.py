@@ -13,7 +13,7 @@ import uvicorn
 
 from typing import List, Literal, Optional
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import HumanMessage
@@ -35,6 +35,7 @@ from models import InterviewStart
 from chatbot_service import ask_bot
 from web_scraping import LinkedInScraper, NaukriScraper, SerpApiScraper
 from agentic_workflow.resume_builder_agent.main import generate_resume
+from agentic_workflow.resume_builder_agent.builder import as_page
 
 # ── Auth router + shared utilities ──
 from auth import (
@@ -44,6 +45,7 @@ from auth import (
     security,
     get_db,
     get_next_milestone,
+    load_roadmap,
     limited,
 )
 
@@ -150,8 +152,18 @@ class ChatRequest(BaseModel):
     message: str
     conversation_id: Optional[int] = None  # None starts a new chat
 
+class RoadmapSkill(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    name: str = Field(max_length=300)
+    status: str = Field(max_length=30)
+
+class RoadmapStage(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    title: str = Field(max_length=300)
+    skills: List[RoadmapSkill] = Field(max_length=100)
+
 class SaveRoadmap(BaseModel):
-    roadmap: list
+    roadmap: List[RoadmapStage] = Field(max_length=20)
 
 class ResumeGenerateRequest(BaseModel):
     session_id: str
@@ -281,7 +293,7 @@ Rules:
 """)
     return job_role_llm.invoke([message]).model_dump()
 
-async def analyze_resume(pdf_bytes: bytes, target_role: str):
+def analyze_resume(pdf_bytes: bytes, target_role: str):
     pdf_data = base64.b64encode(pdf_bytes).decode("utf-8")
     message = HumanMessage(content=[
         {
@@ -372,7 +384,7 @@ def get_user_roadmap(credentials: HTTPAuthorizationCredentials = Depends(securit
     conn.close()
     if not row:
         raise HTTPException(status_code=404, detail="User not found")
-    return {"roadmap": json.loads(row["roadmap"]) if row["roadmap"] else []}
+    return {"roadmap": load_roadmap(row["roadmap"])}
 
 
 @app.post("/roadmap/save")
@@ -380,7 +392,7 @@ def save_roadmap(data: SaveRoadmap, credentials: HTTPAuthorizationCredentials = 
     email = verify_token(credentials.credentials)
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute("UPDATE users SET roadmap=%s WHERE email=%s", (json.dumps(data.roadmap), email))
+    cursor.execute("UPDATE users SET roadmap=%s WHERE email=%s", (json.dumps([stage.model_dump() for stage in data.roadmap]), email))
     conn.commit()
     conn.close()
     return {"message": "Roadmap saved"}
@@ -514,8 +526,10 @@ async def analyze_uploaded_resume(
         email = verify_token(credentials.credentials)
         file_ext, contents = await read_upload(file, RESUME_TYPES)
 
-        report = await analyze_resume(contents, target_job)
-        best_job = predict_best_job_role(report["skills"], report["projects"], report["certifications"])
+        # these AI calls block, so they run in a thread to keep the server answering others
+        report = await asyncio.to_thread(analyze_resume, contents, target_job)
+        best_job = await asyncio.to_thread(
+            predict_best_job_role, report["skills"], report["projects"], report["certifications"])
 
         conn = get_db()
         cursor = conn.cursor()
@@ -556,7 +570,9 @@ def generate_resume_api(
 ):
     try:
         email = verify_token(credentials.credentials)
-        html_resume = generate_resume(session_id=email, resume_data=data.resume_data)
+        reply = generate_resume(session_id=email, resume_data=data.resume_data)
+        contact = data.resume_data.get("contact")
+        html_resume = as_page(reply, contact.get("fullName", "") if isinstance(contact, dict) else "")
         return {"html": html_resume}
     except Exception as e:
         traceback.print_exc()
@@ -868,7 +884,7 @@ def get_user_profile(user_id: int, credentials: HTTPAuthorizationCredentials = D
             )
             cursor.execute("UPDATE users SET profile_views = profile_views + 1 WHERE id=%s", (user_id,))
 
-    roadmap = json.loads(user["roadmap"]) if user["roadmap"] else []
+    roadmap = load_roadmap(user["roadmap"])
     conn.commit()
     conn.close()
 
@@ -931,9 +947,9 @@ def leaderboard(credentials: HTTPAuthorizationCredentials = Depends(security)):
     for r in rows:
         skills = json.loads(r["skills"]) if r["skills"] else []
         projects = json.loads(r["projects"]) if r["projects"] else []
-        roadmap = json.loads(r["roadmap"]) if r["roadmap"] else []
+        roadmap = load_roadmap(r["roadmap"])
         modules_completed = sum(
-            1 for stage in roadmap for s in stage.get("skills", []) if s.get("status") == "Completed"
+            1 for stage in roadmap for s in stage["skills"] if s["status"] == "Completed"
         )
         for skill in skills:
             skill_counter[skill] = skill_counter.get(skill, 0) + 1
@@ -1058,6 +1074,16 @@ def remove_friend(user_id: int, credentials: HTTPAuthorizationCredentials = Depe
 
 
 # ── Feed ──────────────────────────────────────
+def parse_tags(text):
+    """A list of short strings, or None if it is anything else."""
+    try:
+        tags = json.loads(text or "[]")
+    except ValueError:
+        return None
+    ok = isinstance(tags, list) and len(tags) <= 10 and all(isinstance(t, str) and len(t) <= 50 for t in tags)
+    return tags if ok else None
+
+
 @app.post("/feed/create")
 async def create_post(
     content: str = Form(""),
@@ -1066,6 +1092,8 @@ async def create_post(
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
     email = verify_token(credentials.credentials)
+    if parse_tags(tags) is None:
+        raise HTTPException(status_code=400, detail="Invalid tags")
     image_path = None
     if file:
         ext, data = await read_upload(file, IMAGE_TYPES)
@@ -1100,7 +1128,7 @@ def get_feed(credentials: HTTPAuthorizationCredentials = Depends(security)):
     for p in cursor.fetchall():
         result.append({
             "id": p["id"], "content": p["content"], "image": p["image"],
-            "type": p["type"], "tags": json.loads(p["tags"]) if p["tags"] else [],
+            "type": p["type"], "tags": parse_tags(p["tags"]) or [],
             "created_at": p["created_at"], "likes": p["likes"], "liked": p["liked"], "comments": p["comments"],
             "author": {"name": p["name"], "avatar": p["profile_image"] or "👤"},
             "is_mine": p["user_email"] == email,

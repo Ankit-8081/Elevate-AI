@@ -9,5 +9,5 @@ def generate_resume(session_id: str, resume_data: dict):
         "messages": messages,
         "user_input": resume_data
     })
-    memory_store.append(session_id, result["messages"])
+    memory_store.set(session_id, result["messages"][-1:])  # only the latest page, or it doubles every edit
     return result["messages"][-1]["content"]
