@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import Sidebar from '../components/sidebar';
 import { useNavigate } from "react-router-dom";
+import { toast } from "../components/dialogs";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 const StatCard = ({ label, value, icon: Icon, colorClass }) => (
@@ -175,7 +176,7 @@ const UserCard = ({ user, rank, onClick, navigate, currentUser }) => {
             })
             .catch(err => {
               console.error(err);
-              alert("Failed to remove friend");
+              toast("Failed to remove friend");
             });
           }}
           className="w-full text-left px-4 py-2 text-sm text-red-400 hover:bg-red-500/10 transition"

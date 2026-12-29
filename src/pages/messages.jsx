@@ -9,6 +9,7 @@ import {
 import Sidebar from '../components/sidebar';
 import { Users } from "lucide-react";
 import { Check, X } from "lucide-react";
+import { toast, confirmDialog } from "../components/dialogs";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 const EMOJIS = [
@@ -591,13 +592,13 @@ useEffect(() => {
         : `${API}/friends/request/${receiver_id}`;
       await axios.post(url, {}, { headers: { Authorization: `Bearer ${token}` } });
     } catch (err) {
-      alert(err.response?.data?.detail || "Could not send the request");
+      toast(err.response?.data?.detail || "Could not send the request");
     }
     fetchStatus();
   };
 
   const removeFriend = async (userId) => {
-    if (!window.confirm(`Remove ${receiver?.name || "this user"} from your friends?`)) return;
+    if (!(await confirmDialog(`Remove ${receiver?.name || "this user"} from your friends?`, "Remove"))) return;
     try {
       await axios.delete(`${API}/friends/remove/${userId}`, {
         headers: { Authorization: `Bearer ${token}` }
@@ -605,7 +606,7 @@ useEffect(() => {
       navigate("/messages");
     } catch (err) {
       console.error("Remove friend error", err);
-      alert("Failed to remove friend");
+      toast("Failed to remove friend");
     }
   };
 
@@ -632,7 +633,7 @@ useEffect(() => {
   if (!receiver_id || !currentUserId) return;
 
   if (String(receiver_id) === String(currentUserId)) {
-    alert("You can't message yourself 😅");
+    toast("You can't message yourself 😅");
     navigate("/messages"); 
   }
 }, [receiver_id, currentUserId, navigate]);
@@ -741,7 +742,7 @@ const handleDelete = async (id, isMe) => {
 
   // 🚫 invalid file check
   if (selectedFile && selectedFile.size === 0) {
-    alert("Invalid file");
+    toast("Invalid file");
     return;
   }
 
@@ -774,7 +775,7 @@ const handleDelete = async (id, isMe) => {
 
   try {
   if (!token) {
-  alert("Not authenticated. Please login again.");
+  toast("Not authenticated. Please login again.");
   return;
 }
 
@@ -819,7 +820,7 @@ await axios.post(
     console.error("Send error", err);
     setMessages((prev) => prev.filter((m) => m.id !== tempMsg.id));
     setInputText(tempMsg.message);
-    alert(err.response?.data?.detail || "Message could not be sent");
+    toast(err.response?.data?.detail || "Message could not be sent");
   }
 };
 

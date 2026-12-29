@@ -24,6 +24,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import Sidebar from '../components/sidebar.jsx';
 import { useNavigate } from "react-router-dom";
+import { confirmDialog } from "../components/dialogs";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 
@@ -256,7 +257,7 @@ export default function CareerDashboard() {
   };
 
   const deleteChat = async (id) => {
-    if (!window.confirm("Delete this chat?")) return;
+    if (!(await confirmDialog("Delete this chat?"))) return;
     try {
       await axios.delete(`${API}/ai/chats/${id}`, authHeaders());
       if (id === chatId) newChat();

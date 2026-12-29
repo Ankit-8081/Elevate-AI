@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Sidebar from "../components/sidebar";
 import axios from "axios";
+import { toast } from "../components/dialogs";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 const FindJobs = () => {
@@ -103,7 +104,7 @@ const FindJobs = () => {
     e.preventDefault();
 
     if (!searchQuery.query) {
-      alert("Please enter a job title");
+      toast("Please enter a job title");
       return;
     }
     runSearch(searchQuery);

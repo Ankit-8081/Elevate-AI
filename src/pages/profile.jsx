@@ -11,6 +11,7 @@ import {
 import Sidebar from '../components/sidebar';
 import axios from "axios";
 import { useParams, useNavigate } from "react-router-dom";
+import { toast, Modal } from "../components/dialogs";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 
@@ -156,6 +157,79 @@ const ProfessionalLinks = ({ links, setLinks, linkedin, setLinkedin, isOwnProfil
   );
 };
 
+const ChangePasswordModal = ({ onClose }) => {
+  const [form, setForm] = useState({ current: "", next: "", confirm: "" });
+  const [show, setShow] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const found = {};
+    if (!form.current) found.current = "Enter your current password";
+    if (form.next.length < 8) found.next = "Password must be at least 8 characters";
+    else if (form.confirm !== form.next) found.confirm = "Passwords do not match";
+    setErrors(found);
+    if (Object.keys(found).length) return;
+
+    setBusy(true);
+    try {
+      const api = import.meta.env.VITE_API_BASE_URL;
+      await whileReplacingToken(async () => {
+        const res = await axios.post(
+          `${api}/change-password`,
+          { current_password: form.current, new_password: form.next },
+          { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } }
+        );
+        localStorage.setItem("token", res.data.token);
+      });
+      toast("Password updated. Other devices have been logged out.", "success");
+      onClose();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setErrors({ form: typeof detail === "string" ? detail : "Could not update the password" });
+      setBusy(false);
+    }
+  };
+
+  const field = (name, label, autoComplete) => (
+    <label className="block text-xs font-semibold text-slate-400">
+      {label}
+      <input
+        type={show ? "text" : "password"}
+        autoComplete={autoComplete}
+        value={form[name]}
+        onChange={(e) => setForm({ ...form, [name]: e.target.value })}
+        aria-invalid={!!errors[name]}
+        className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white outline-none focus:border-blue-500"
+      />
+      {errors[name] && <span role="alert" className="mt-1 block text-red-400">{errors[name]}</span>}
+    </label>
+  );
+
+  return (
+    <Modal title="Change Password" onClose={() => !busy && onClose()}>
+      <form onSubmit={submit} noValidate className="space-y-3">
+        {field("current", "Current password", "current-password")}
+        {field("next", "New password (at least 8 characters)", "new-password")}
+        {field("confirm", "Confirm new password", "new-password")}
+        <label className="flex items-center gap-2 text-xs text-slate-400">
+          <input type="checkbox" checked={show} onChange={() => setShow(!show)} /> Show passwords
+        </label>
+        {errors.form && <p role="alert" className="text-sm text-red-400">{errors.form}</p>}
+        <div className="flex gap-3 pt-2">
+          <button type="button" onClick={onClose} disabled={busy} className="flex-1 py-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm font-semibold disabled:opacity-50">
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-bold text-white disabled:opacity-50">
+            {busy ? "Saving..." : "Update"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
 /* ─────────────────────────────────────────────
    DELETE ACCOUNT CONFIRMATION MODAL
 ───────────────────────────────────────────── */
@@ -178,7 +252,7 @@ const PrivacySettings = () => {
       await axios.put(`${import.meta.env.VITE_API_BASE_URL}/settings/privacy`, next, config());
     } catch {
       setPrivacy(privacy);
-      alert("Could not save that setting. Please try again.");
+      toast("Could not save that setting. Please try again.");
     }
   };
 
@@ -290,6 +364,7 @@ const ProfilePage = () => {
 
   // ── Delete account state ──
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const loadUser = (data) => {
@@ -338,28 +413,6 @@ const ProfilePage = () => {
     }
   };
 
-  const handleChangePassword = async () => {
-    const current_password = prompt("Enter current password");
-    const new_password = prompt("Enter new password");
-    const confirm_password = prompt("Confirm new password");
-    if (!current_password || !new_password || !confirm_password) return;
-    if (new_password !== confirm_password) { alert("Passwords do not match"); return; }
-    if (new_password.length < 8) { alert("Password must be at least 8 characters"); return; }
-    try {
-      await whileReplacingToken(async () => {
-        const res = await axios.post(
-          `${API}/change-password`,
-          { current_password, new_password },
-          { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } }
-        );
-        localStorage.setItem("token", res.data.token);
-      });
-      alert("Password updated. Other devices have been logged out.");
-    } catch (err) {
-      alert(err.response?.data?.detail || "Error updating password");
-    }
-  };
-
   // ── Delete account handler ──
   const handleDeleteAccount = async () => {
     setDeleting(true);
@@ -372,7 +425,7 @@ const ProfilePage = () => {
       navigate("/login");
     } catch (err) {
       console.error("Delete account failed:", err);
-      alert(err.response?.data?.detail || "Failed to delete account. Please try again.");
+      toast(err.response?.data?.detail || "Failed to delete account. Please try again.");
       setDeleting(false);
       setShowDeleteModal(false);
     }
@@ -406,7 +459,7 @@ const ProfilePage = () => {
       URL.revokeObjectURL(link.href);
     } catch (err) {
       console.error(err);
-      alert("Could not download the resume");
+      toast("Could not download the resume");
     }
   };
 
@@ -575,7 +628,7 @@ const ProfilePage = () => {
 
                       {/* Change Password */}
                       <button
-                        onClick={handleChangePassword}
+                        onClick={() => setShowPasswordModal(true)}
                         className="w-full flex items-center justify-center gap-2 py-3 bg-white/5 hover:bg-white/10 rounded-xl transition-all border border-white/5 text-sm"
                       >
                         <Lock size={16} /> Change Password
@@ -612,6 +665,8 @@ const ProfilePage = () => {
           </button>
         </div>
       )}
+
+      {showPasswordModal && <ChangePasswordModal onClose={() => setShowPasswordModal(false)} />}
 
       {/* ── Delete Confirmation Modal ── */}
       <AnimatePresence>
