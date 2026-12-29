@@ -5,6 +5,7 @@ No database, network or API keys needed: the database is faked.
 import os
 import sys
 import unittest
+from datetime import date, datetime, timezone
 from unittest.mock import MagicMock
 
 # fake settings, set before the app loads so a real .env is never used
@@ -72,6 +73,12 @@ class Features(unittest.TestCase):
     def test_skill_match_uses_whole_words(self):
         found = web_scraping.matched_skills(["C", "C++", "Java", "Node.js"], "c++, JavaScript and node.js")
         self.assertEqual(found, ["C++", "Node.js"])
+
+    def test_streak_day_changes_at_midnight_in_india(self):
+        def day(hour, minute):
+            return auth.today_ist(datetime(2026, 1, 1, hour, minute, tzinfo=timezone.utc))
+        self.assertEqual(day(18, 29), date(2026, 1, 1))
+        self.assertEqual(day(18, 30), date(2026, 1, 2))
 
     def test_interview_run_needs_your_own_interview(self):
         with self.assertRaises(HTTPException) as caught:
