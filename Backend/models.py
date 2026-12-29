@@ -1,9 +1,9 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class InterviewStart(BaseModel):
-    role: str
-    difficulty: str
+    role: str = Field(max_length=100)
+    difficulty: str = Field(max_length=20)
 
 
 class InterviewAnswer(BaseModel):

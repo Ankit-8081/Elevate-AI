@@ -1,4 +1,6 @@
 import os
+import hashlib
+import hmac
 import json
 import time
 
@@ -6,13 +8,13 @@ from collections import defaultdict, deque
 from jose import jwt, JWTError
 from passlib.context import CryptContext
 from datetime import datetime, timedelta
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 
 import storage
 from db import get_db
 
-from fastapi import HTTPException, Depends, APIRouter
+from fastapi import HTTPException, Depends, APIRouter, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 load_dotenv()
@@ -41,9 +43,13 @@ def verify_password(password: str, hashed: str):
 # ─────────────────────────────────────────────
 # JWT UTILS
 # ─────────────────────────────────────────────
-def create_token(email: str):
+def _fingerprint(password_hash: str) -> str:
+    return hmac.new(SECRET_KEY.encode(), password_hash.encode(), hashlib.sha256).hexdigest()[:16]
+
+def create_token(email: str, password_hash: str):
     payload = {
         "user_id": email,
+        "pv": _fingerprint(password_hash),  # a new password makes older logins invalid
         "exp": datetime.utcnow() + timedelta(hours=TOKEN_EXPIRE_HOURS),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
@@ -51,9 +57,16 @@ def create_token(email: str):
 def verify_token(token: str):
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return payload["user_id"]
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT password FROM users WHERE email=%s", (payload.get("user_id"),))
+    user = cursor.fetchone()
+    conn.close()
+    if not user or payload.get("pv") != _fingerprint(user["password"]):
+        raise HTTPException(status_code=401, detail="Your login has expired. Please log in again.")
+    return payload["user_id"]
 
 # Chat attachments load through <img>/<a>, which can't send a login header, so their URL carries
 # a short-lived token. Separate key: it can never be used as a login token.
@@ -88,11 +101,14 @@ def rate_limit(key, limit: int, window: int = 60, detail: str = "Too many reques
     hits.append(now)
 
 def limited(name: str, limit: int, daily: int = 500):
-    """Route dependency: requires a valid token and caps calls per user per minute."""
+    """Route dependency: requires a valid token and caps calls per minute and per day."""
     def check(credentials: HTTPAuthorizationCredentials = Depends(security)):
-        rate_limit((name, verify_token(credentials.credentials)), limit)
+        user = verify_token(credentials.credentials)
+        rate_limit((name, user), limit)
+        # one account gets a tenth of the day's total, so it cannot use up everyone's
+        rate_limit((name, user, "day"), daily // 10, 86400, "You've used today's limit for this. Try again tomorrow.")
         # daily cap across all users, so creating many accounts cannot drain API quotas
-        rate_limit((name, "everyone"), daily, 86400)
+        rate_limit((name, "everyone"), daily, 86400, "This feature has reached today's limit. Try again tomorrow.")
     return Depends(check)
 
 # ─────────────────────────────────────────────
@@ -122,11 +138,17 @@ def get_next_milestone(roadmap):
 # ─────────────────────────────────────────────
 # REQUEST MODELS
 # ─────────────────────────────────────────────
+def check_password(password: str) -> str:
+    if len(password) < 8 or len(password.encode()) > 72:  # bcrypt reads only 72 bytes
+        raise ValueError("Password must be 8 to 72 characters")
+    return password
+
 class SignupRequest(BaseModel):
-    name: str
-    linkedin: str
-    email: str
+    name: str = Field(min_length=1, max_length=80)
+    linkedin: str = Field(max_length=300)
+    email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     password: str
+    _password = field_validator("password")(check_password)
 
 class LoginRequest(BaseModel):
     email: str
@@ -135,6 +157,7 @@ class LoginRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str
+    _password = field_validator("new_password")(check_password)
 
 # ─────────────────────────────────────────────
 # ROUTER
@@ -143,8 +166,11 @@ router = APIRouter()
 
 # ── Signup ──────────────────────────────────
 @router.post("/signup")
-def signup(data: SignupRequest):
-    rate_limit("signup", 30, 3600)
+def signup(data: SignupRequest, request: Request):
+    # Cloudflare, in front of Render, sets this header to the visitor's address
+    ip = request.headers.get("cf-connecting-ip") or request.client.host
+    rate_limit(("signup", ip), 10, 3600, "Too many new accounts from your network. Try again later.")
+    rate_limit("signup", 200, 3600, "Too many sign-ups right now. Try again later.")
     conn = get_db()
     cursor = conn.cursor()
 
@@ -221,7 +247,7 @@ def login(data: LoginRequest):
     conn.commit()
     conn.close()
 
-    token = create_token(user["email"])
+    token = create_token(user["email"], user["password"])
 
     return {
         "token": token,
@@ -317,14 +343,13 @@ def change_password(
         conn.close()
         raise HTTPException(status_code=400, detail="Incorrect current password")
 
-    cursor.execute(
-        "UPDATE users SET password=%s WHERE email=%s",
-        (hash_password(data.new_password), email),
-    )
+    hashed = hash_password(data.new_password)
+    cursor.execute("UPDATE users SET password=%s WHERE email=%s", (hashed, email))
     conn.commit()
     conn.close()
 
-    return {"message": "Password updated successfully"}
+    # other devices are logged out; this one gets a fresh token
+    return {"message": "Password updated successfully", "token": create_token(email, hashed)}
 
 
 # ── Delete Account ───────────────────────────
