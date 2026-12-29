@@ -50,6 +50,7 @@ from auth import (
     get_next_milestone,
     load_roadmap,
     limited,
+    today_ist,
 )
 
 load_dotenv()
@@ -843,7 +844,7 @@ def update_streak(credentials: HTTPAuthorizationCredentials = Depends(security))
 
     streak = user["learning_streak"] or 0
     last_active = user["last_active_date"]
-    today = datetime.utcnow().date()
+    today = today_ist()
 
     if not last_active:
         streak = 1
@@ -920,7 +921,7 @@ def get_user_profile(user_id: int, credentials: HTTPAuthorizationCredentials = D
         )
         last_view = cursor.fetchone()
         now = datetime.utcnow()
-        if not last_view or (now - datetime.fromisoformat(last_view["viewed_at"])).seconds > 3600:
+        if not last_view or (now - datetime.fromisoformat(last_view["viewed_at"])).total_seconds() > 3600:
             cursor.execute(
                 "INSERT INTO profile_views_log (viewer_id, viewed_id, viewed_at) VALUES (%s, %s, %s)",
                 (current_user_id, user_id, now.isoformat()),

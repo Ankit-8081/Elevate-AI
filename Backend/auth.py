@@ -7,7 +7,7 @@ import time
 from collections import defaultdict, deque
 from jose import jwt, JWTError
 from passlib.context import CryptContext
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 
@@ -30,6 +30,14 @@ TOKEN_EXPIRE_HOURS = 24
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security = HTTPBearer()
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def today_ist(now=None):
+    """Streak days change at midnight in India, where the users are, not at midnight UTC."""
+    return (now or datetime.now(timezone.utc)).astimezone(IST).date()
+
 
 # ─────────────────────────────────────────────
 # PASSWORD UTILS
@@ -180,7 +188,7 @@ def signup(data: SignupRequest, request: Request):
         raise HTTPException(status_code=400, detail="User already exists")
 
     hashed = hash_password(data.password)
-    today = datetime.utcnow().date().isoformat()
+    today = today_ist().isoformat()
 
     cursor.execute(
         """
@@ -226,7 +234,7 @@ def login(data: LoginRequest):
         conn.close()
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
-    today = datetime.utcnow().date()
+    today = today_ist()
     login_streak = user["login_streak"] or 0
     last_login = user["last_login_date"]
 
