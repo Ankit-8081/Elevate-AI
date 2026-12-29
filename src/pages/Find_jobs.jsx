@@ -9,7 +9,6 @@ import {
   ChevronRight,
   Loader2,
   X,
-  AlertCircle,
 } from "lucide-react";
 import Sidebar from "../components/sidebar";
 import axios from "axios";
@@ -19,6 +18,8 @@ const FindJobs = () => {
   const location = useLocation();
   const [loading, setLoading] = useState(false);
   const [jobs, setJobs] = useState([]);
+  const [searched, setSearched] = useState(false);
+  const [notice, setNotice] = useState("");
   const [selectedJob, setSelectedJob] = useState(null);
   const [searchQuery, setSearchQuery] = useState({
     query: "",
@@ -43,7 +44,7 @@ const FindJobs = () => {
       // If we already have the role passed from the previous page, use it immediately!
       if (passedRole) {
         setSearchQuery(prev => ({ ...prev, query: passedRole }));
-        autoSearch(passedRole);
+        runSearch({ ...searchQuery, query: passedRole });
       } else {
         // Fallback: If for some reason it wasn't passed, fetch it from backend
         const token = localStorage.getItem("token");
@@ -54,131 +55,58 @@ const FindJobs = () => {
             const role = res.data.best_job_role;
             if (role) {
               setSearchQuery(prev => ({ ...prev, query: role }));
-              autoSearch(role);
+              runSearch({ ...searchQuery, query: role });
             }
           });
       }
 
       // Clean up the state so a refresh doesn't trigger auto-search again
       window.history.replaceState({}, document.title);
-    } else {
-      fetchJobs();
     }
   }, []);
 
-  const fetchJobs = async () => {
-    setLoading(true);
-
-    try {
-      const res = await fetch(`${API}/jobs`);
-      const data = await res.json();
-
-      const formattedJobs = (data.jobs || []).map((job, i) => ({
-        id: i,
-        title: job.title,
-        company: job.company,
-        location: job.location,
-
-        source: job.source || "Web",
-        match_score: Math.floor(Math.random() * 40) + 60,
-        description: job.description,
-        skills: [],
-        url: job.url,
-      }));
-
-      setJobs(formattedJobs);
-    } catch (err) {
-      console.error("Initial job fetch failed:", err);
+  const runSearch = async (query) => {
+    setNotice("");
+    if (!query.sources.length) {
+      setNotice("Pick at least one job source.");
+      return;
     }
-
-    setLoading(false);
-  };
-
-  const autoSearch = async (jobTitle) => {
-
     setLoading(true);
-
     try {
-      const token = localStorage.getItem("token");
-
       const res = await fetch(`${API}/jobs/search`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`   // 🔥 ADD THIS
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
         },
-        body: JSON.stringify({
-          ...searchQuery,
-          query: jobTitle
-        }),
+        body: JSON.stringify(query),
       });
-
       const data = await res.json();
+      if (!res.ok) throw new Error(data.detail);
 
-      const formattedJobs = (data.jobs || []).map((job, i) => ({
-        id: i,
-        title: job.title,
-        company: job.company,
-        location: job.location,
-
-        source: job.source || "Web",
-        match_score: Math.floor(Math.random() * 40) + 60,
-        description: job.description,
-        skills: [],
-        url: job.url,
-      }));
-
-      setJobs(formattedJobs);
-
+      setJobs(data.jobs.map((job, i) => ({ ...job, id: i })));
+      setSearched(true);
+      const notes = [];
+      if (data.failed.length) notes.push(`Could not search: ${data.failed.join(", ")}. Try again later.`);
+      if (!data.has_skills) notes.push("Analyze your resume to see which of your skills each job mentions.");
+      setNotice(notes.join(" "));
     } catch (err) {
-      console.error("Auto job search failed:", err);
+      setJobs([]);
+      setSearched(false);
+      // fetch throws TypeError when the server cannot be reached
+      setNotice(err instanceof TypeError ? "Could not reach the server. Check your connection and try again." : err.message || "Job search failed.");
     }
-
     setLoading(false);
   };
 
-  const handleSearch = async (e) => {
+  const handleSearch = (e) => {
     e.preventDefault();
 
     if (!searchQuery.query) {
       alert("Please enter a job title");
       return;
     }
-
-    setLoading(true);
-
-    try {
-      const token = localStorage.getItem("token");
-
-      const res = await fetch(`${API}/jobs/search`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`   // 🔥 ADD THIS
-        },
-        body: JSON.stringify(searchQuery),
-      });
-
-      const data = await res.json();
-
-      const formattedJobs = (data.jobs || []).map((job, i) => ({
-        id: i,
-        title: job.title,
-        company: job.company,
-        location: job.location,
-        source: job.source || "Web",
-        match_score: Math.floor(Math.random() * 40) + 60,
-        description: job.description,
-        skills: [],
-        url: job.url,
-      }));
-
-      setJobs(formattedJobs);
-    } catch (err) {
-      console.error("Job search failed:", err);
-    }
-
-    setLoading(false);
+    runSearch(searchQuery);
   };
 
   const toggleSource = (id) => {
@@ -282,6 +210,10 @@ const FindJobs = () => {
             </div>
           </motion.section>
 
+          {notice && (
+            <p role="alert" className="text-center text-amber-300 text-sm">{notice}</p>
+          )}
+
           {/* JOB LIST */}
 
           <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -306,7 +238,7 @@ const FindJobs = () => {
 
                 <div className="col-span-full py-20 text-center border border-dashed border-white/10 rounded-3xl">
                   <Briefcase className="mx-auto text-slate-600 mb-4" size={48} />
-                  <h3 className="text-xl font-medium text-white">Start Your Job Search</h3>
+                  <h3 className="text-xl font-medium text-white">{searched ? "No jobs found. Try another title or location." : "Start Your Job Search"}</h3>
                 </div>
 
               )}
@@ -324,6 +256,15 @@ const FindJobs = () => {
     </div>
   );
 };
+
+// Only real matches are shown: no badge when the posting mentions none of the user's skills
+const SkillMatch = ({ skills }) =>
+  skills?.length > 0 && (
+    <p className="text-xs font-semibold text-emerald-300 mb-4">
+      Mentions {skills.length} of your skills: {skills.slice(0, 5).join(", ")}
+      {skills.length > 5 && ` +${skills.length - 5} more`}
+    </p>
+  );
 
 const JobCard = ({ job, onOpen }) => {
 
@@ -388,6 +329,8 @@ const JobCard = ({ job, onOpen }) => {
         <MapPin size={15} className="text-indigo-400" />
         {job.location || "Remote"}
       </div>
+
+      <SkillMatch skills={job.matched_skills} />
 
       {/* Footer */}
       <div className="flex justify-between items-center">
@@ -456,6 +399,8 @@ const JobModal = ({ job, onClose }) => {
 
           </div>
 
+
+          <SkillMatch skills={job.matched_skills} />
 
           {/* DESCRIPTION */}
           <div>

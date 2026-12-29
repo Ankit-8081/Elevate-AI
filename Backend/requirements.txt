@@ -20,7 +20,7 @@ groq
 httpx
 requests
 beautifulsoup4
-apify_client
+apify_client>=3,<4
 tiktoken
 google-auth
 langchain-tavily
