@@ -51,7 +51,7 @@ useEffect(() => {
   };
 
   fetchUnreadMessages();
-  const interval = setInterval(fetchUnreadMessages, 5000);
+  const interval = setInterval(() => document.hidden || fetchUnreadMessages(), 5000);
 
   return () => clearInterval(interval);
 }, [token]);
@@ -80,7 +80,7 @@ useEffect(() => {
     };
 
     fetchRequests();
-    const interval = setInterval(fetchRequests, 5000);
+    const interval = setInterval(() => document.hidden || fetchRequests(), 5000);
     return () => clearInterval(interval);
   }, [token]);
 

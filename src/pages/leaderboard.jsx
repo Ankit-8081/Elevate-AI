@@ -233,6 +233,7 @@ const LeaderboardPage = () => {
   const [currentUser, setCurrentUser] = useState(null);
   const [sortBy, setSortBy] = useState("relevancyScore");
   const [activeFilter, setActiveFilter] = useState("All");
+  const [visible, setVisible] = useState(50); // drawing every card at once gets slow
 
   useEffect(() => {
     const fetchLeaderboard = async () => {
@@ -372,7 +373,7 @@ const LeaderboardPage = () => {
 
           <section className="space-y-4 pb-20">
             <AnimatePresence mode="popLayout">
-              {filteredUsers.map((user, index) => (
+              {filteredUsers.slice(0, visible).map((user, index) => (
                 <UserCard
                   key={user.id || user.name}
                   user={user}
@@ -383,6 +384,14 @@ const LeaderboardPage = () => {
                 />
               ))}
             </AnimatePresence>
+            {filteredUsers.length > visible && (
+              <button
+                onClick={() => setVisible(visible + 50)}
+                className="block mx-auto text-blue-400 text-sm font-semibold hover:underline"
+              >
+                Show more
+              </button>
+            )}
           </section>
         </div>
       </main>

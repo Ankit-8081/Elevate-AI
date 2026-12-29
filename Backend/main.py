@@ -278,6 +278,13 @@ def init_db():
     # 1 = read while the reader had read receipts off, so the sender never sees it as read
     cursor.execute("ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS read_hidden INTEGER DEFAULT 0")
 
+    # for the lists that are read most, including the chat polling
+    for table, columns in (("direct_messages", "receiver_id, is_read"), ("direct_messages", "sender_id, receiver_id"),
+                           ("friend_requests", "receiver_id"), ("friend_requests", "sender_id"),
+                           ("post_comments", "post_id")):
+        name = f"idx_{table}_{columns.replace(', ', '_')}"
+        cursor.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})")
+
     conn.commit()
     conn.close()
 
@@ -855,8 +862,20 @@ def update_streak(credentials: HTTPAuthorizationCredentials = Depends(security))
 
 
 # ── Stats ─────────────────────────────────────
-@app.get("/stats")
-def get_stats():
+_cache = {}
+
+
+def cached(key, seconds, build):
+    """Reuses a result that is slow to build. Per server process, so it can be `seconds` old."""
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < seconds:
+        return hit[1]
+    value = build()
+    _cache[key] = (time.monotonic(), value)
+    return value
+
+
+def build_stats():
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("SELECT COUNT(*) AS n FROM users")
@@ -867,6 +886,11 @@ def get_stats():
     total_skills = sum(len(json.loads(r["skills"])) for r in rows if r["skills"])
     conn.close()
     return {"totalUsers": total_users, "totalProjects": total_projects, "totalSkills": total_skills}
+
+
+@app.get("/stats")
+def get_stats():  # public on purpose: the landing page shows these totals
+    return cached("stats", 300, build_stats)
 
 
 # ── User / Social ─────────────────────────────
@@ -932,33 +956,13 @@ def get_user_profile(user_id: int, credentials: HTTPAuthorizationCredentials = D
     }
 
 
-@app.get("/api/leaderboard")
-def leaderboard(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    email = verify_token(credentials.credentials)
+def build_leaderboard():
+    """Everything about the leaderboard that is the same for every viewer."""
     conn = get_db()
     cursor = conn.cursor()
-
-    cursor.execute("SELECT id FROM users WHERE email=%s", (email,))
-    current_user_id = cursor.fetchone()["id"]
-
     cursor.execute('SELECT id, name, "current_role", skills, projects, roadmap, profile_image, profile_views FROM users')
     rows = cursor.fetchall()
-
-    cursor.execute("SELECT sender_id, receiver_id FROM friend_requests WHERE status='accepted'")
-    friendships = cursor.fetchall()
-    cursor.execute(
-        "SELECT sender_id, receiver_id FROM friend_requests WHERE status='pending' AND sender_id=%s",
-        (current_user_id,),
-    )
-    sent_to = {r["receiver_id"] for r in cursor.fetchall()}
     conn.close()
-
-    friend_set = set()
-    for f in friendships:
-        if f["sender_id"] == current_user_id:
-            friend_set.add(f["receiver_id"])
-        if f["receiver_id"] == current_user_id:
-            friend_set.add(f["sender_id"])
 
     skill_counter = {}
     users = []
@@ -979,12 +983,37 @@ def leaderboard(credentials: HTTPAuthorizationCredentials = Depends(security)):
             "projectsBuilt": len(projects), "modulesCompleted": modules_completed,
             "skillsMastered": len(skills),
             "profileViews": r["profile_views"] if "profile_views" in r.keys() else 0,
-            "badges": ["Verified"], "isFriend": r["id"] in friend_set,
-            "requestSent": r["id"] in sent_to,
+            "badges": ["Verified"],
         })
 
     trending_skill = max(skill_counter, key=skill_counter.get) if skill_counter else ""
     return {"totalUsers": len(users), "trendingSkill": trending_skill, "users": users}
+
+
+@app.get("/api/leaderboard")
+def leaderboard(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    email = verify_token(credentials.credentials)
+    conn = get_db()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT id FROM users WHERE email=%s", (email,))
+    me = cursor.fetchone()["id"]
+    cursor.execute(
+        """SELECT sender_id, receiver_id, status FROM friend_requests
+           WHERE (status='accepted' AND (sender_id=%s OR receiver_id=%s))
+              OR (status='pending' AND sender_id=%s)""",
+        (me, me, me),
+    )
+    links = cursor.fetchall()
+    conn.close()
+
+    friends = {f["receiver_id"] if f["sender_id"] == me else f["sender_id"]
+               for f in links if f["status"] == "accepted"}
+    sent_to = {f["receiver_id"] for f in links if f["status"] == "pending"}
+
+    board = cached("leaderboard", 60, build_leaderboard)
+    users = [{**u, "isFriend": u["id"] in friends, "requestSent": u["id"] in sent_to} for u in board["users"]]
+    return {**board, "users": users}
 
 
 # ── Friends ───────────────────────────────────
@@ -1129,8 +1158,11 @@ async def create_post(
     return {"message": "Post created"}
 
 
+FEED_PAGE = 20
+
+
 @app.get("/feed")
-def get_feed(credentials: HTTPAuthorizationCredentials = Depends(security)):
+def get_feed(before: Optional[int] = None, credentials: HTTPAuthorizationCredentials = Depends(security)):
     email = verify_token(credentials.credentials)
     conn = get_db()
     cursor = conn.cursor()
@@ -1140,11 +1172,13 @@ def get_feed(credentials: HTTPAuthorizationCredentials = Depends(security)):
              EXISTS(SELECT 1 FROM post_likes l WHERE l.post_id = f.id AND l.user_email = %s) AS liked,
              (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = f.id) AS comments
            FROM feed_posts f JOIN users u ON f.user_email = u.email
-           ORDER BY f.created_at DESC""",
-        (email,),
+           WHERE %s::int IS NULL OR f.id < %s
+           ORDER BY f.id DESC LIMIT %s""",
+        (email, before, before, FEED_PAGE + 1),  # one extra row tells us whether there is more
     )
+    rows = cursor.fetchall()
     result = []
-    for p in cursor.fetchall():
+    for p in rows[:FEED_PAGE]:
         result.append({
             "id": p["id"], "content": p["content"], "image": p["image"],
             "type": p["type"], "tags": parse_tags(p["tags"]) or [],
@@ -1153,7 +1187,7 @@ def get_feed(credentials: HTTPAuthorizationCredentials = Depends(security)):
             "is_mine": p["user_email"] == email,
         })
     conn.close()
-    return {"posts": result}
+    return {"posts": result, "has_more": len(rows) > FEED_PAGE}
 
 
 @app.post("/feed/like/{post_id}")

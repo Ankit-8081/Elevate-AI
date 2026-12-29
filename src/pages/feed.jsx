@@ -300,6 +300,8 @@ const deleteComment = async (commentId) => {
 export default function ElevateFeed() {
 
   const [posts, setPosts] = useState([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const fileInputRef = useRef(null);
   const [newPost, setNewPost] = useState("");
   const [user, setUser] = useState(null);
@@ -307,12 +309,7 @@ export default function ElevateFeed() {
   useEffect(() => {
   const token = localStorage.getItem("token");
 
-  // fetch feed
-  axios.get(`${API}/feed`, {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-  .then(res => setPosts(res.data.posts))
-  .catch(err => console.log(err));
+  loadFeed().catch(err => console.log(err));
 
   axios.get(`${API}/me`, {
     headers: { Authorization: `Bearer ${token}` }
@@ -321,6 +318,26 @@ export default function ElevateFeed() {
   .catch(err => console.log(err));
 
 }, []);
+  // without `before` this replaces the list with the newest page, with it the next page is added
+  const loadFeed = async (before) => {
+    const res = await axios.get(`${API}/feed`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+      params: before ? { before } : {},
+    });
+    setPosts(prev => before ? [...prev, ...res.data.posts] : res.data.posts);
+    setHasMore(res.data.has_more);
+  };
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      await loadFeed(posts[posts.length - 1].id);
+    } catch (err) {
+      console.log(err);
+    }
+    setLoadingMore(false);
+  };
+
   const createPost = async () => {
   if (!newPost.trim() && !selectedImage) return;
 
@@ -345,11 +362,7 @@ export default function ElevateFeed() {
     setNewPost("");
     setSelectedImage(null);
 
-    const res = await axios.get(`${API}/feed`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-
-    setPosts(res.data.posts);
+    await loadFeed();
 
   } catch (err) {
     console.log(err);
@@ -430,11 +443,16 @@ export default function ElevateFeed() {
   <FeedCard key={post.id} post={post} setPosts={setPosts} user={user} />
 ))}
           
+          {hasMore && (
           <div className="py-4 text-center">
-             <button className="text-indigo-400 text-sm font-medium hover:underline flex items-center justify-center gap-2 mx-auto">
-               Load more activity <TrendingUp size={14} />
+             <button
+               onClick={loadMore}
+               disabled={loadingMore}
+               className="text-indigo-400 text-sm font-medium hover:underline flex items-center justify-center gap-2 mx-auto disabled:opacity-50">
+               {loadingMore ? "Loading..." : "Load more activity"} <TrendingUp size={14} />
              </button>
           </div>
+          )}
         </section>
     </div> 
     </div>
