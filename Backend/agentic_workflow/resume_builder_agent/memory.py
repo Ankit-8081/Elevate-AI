@@ -7,9 +7,7 @@ class MemoryStore:
     def get(self, session_id: str):
         return self.store.get(session_id, [])
 
-    def append(self, session_id: str, messages: List[dict]):
-        if session_id not in self.store:
-            self.store[session_id] = []
-        self.store[session_id].extend(messages)
+    def set(self, session_id: str, messages: List[dict]):
+        self.store[session_id] = messages
 
 memory_store = MemoryStore()

@@ -96,7 +96,6 @@ const isResumeValid =
   contactInfo.fullName.trim() &&
   emailValid &&
   phoneValid &&
-  summary.trim() &&
   skills.length > 0 &&
   education.length > 0 &&
   educationValid;
@@ -184,17 +183,7 @@ const handleCompile = async () => {
 
   const handleDownload = () => {
     const element = document.createElement("a");
-    const file = new Blob([`
-      <html>
-        <head>
-          <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-          <title>${contactInfo.fullName}_Resume</title>
-        </head>
-        <body style="margin:0; padding:0; background:#f4f4f4;">
-          ${resumeHTML}
-        </body>
-      </html>
-    `], { type: 'text/html' });
+    const file = new Blob([resumeHTML], { type: 'text/html' }); // the server sends a complete page
     element.href = URL.createObjectURL(file);
     element.download = `${contactInfo.fullName.replace(/\s+/g, '_')}_Resume.html`;
     document.body.appendChild(element);
@@ -333,7 +322,7 @@ const handleCompile = async () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <Card title="Professional Summary" icon={FileText}>
-                    <Textarea required label="Professional Summary" value={summary} onChange={e => setSummary(e.target.value)} placeholder="A passionate software engineer with experience in..." />
+                    <Textarea label="Professional Summary (optional)" value={summary} onChange={e => setSummary(e.target.value)} placeholder="A passionate software engineer with experience in..." />
                   </Card>
 
                   <Card title={
@@ -616,24 +605,8 @@ const handleCompile = async () => {
   title="resume-preview"
   sandbox=""
   className="w-full max-w-[800px] h-[29.7cm] bg-white shadow-2xl border-0"
-  srcDoc={`
-    <html>
-      <head>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-        <style>
-          body {
-            margin:0;
-            padding:20px;
-            background:white;
-            font-family: Inter, sans-serif;
-          }
-        </style>
-      </head>
-      <body>
-        ${resumeHTML}
-      </body>
-    </html>
-  `}
+  // the preview cannot run scripts, so its print button is hidden
+  srcDoc={resumeHTML.replace('</head>', '<style>body{padding:20px}.dl-btn{display:none}</style></head>')}
 />
                   </div>
                 </div>
