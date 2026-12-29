@@ -8,6 +8,7 @@ import Sidebar from '../components/sidebar';
 import axios from "axios";
 import { useEffect } from "react";
 import { useRef } from "react";
+import { confirmDialog } from "../components/dialogs";
 
 
 const API = import.meta.env.VITE_API_BASE_URL;
@@ -100,7 +101,7 @@ useEffect(() => {
 const deletePost = async () => {
   const token = localStorage.getItem("token");
 
-  if (!window.confirm("Delete this post?")) return;
+  if (!(await confirmDialog("Delete this post?"))) return;
 
   // 🔥 Optimistic UI (instant remove)
   setPosts(prev => prev.filter(p => p.id !== post.id));
@@ -118,7 +119,7 @@ const deletePost = async () => {
 const deleteComment = async (commentId) => {
   const token = localStorage.getItem("token");
 
-  if (!window.confirm("Delete this comment?")) return;
+  if (!(await confirmDialog("Delete this comment?"))) return;
 
   try {
     await axios.delete(`${API}/feed/comment/${commentId}`, {

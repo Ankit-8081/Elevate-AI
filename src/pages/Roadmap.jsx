@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import Sidebar from '../components/sidebar';
+import { toast } from "../components/dialogs";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 const ROLE_SKILLS = {
@@ -188,7 +189,7 @@ const SkillRoadmap = () => {
   };
 
   const handleGenerate = async () => {
-    if (!role.trim()) { alert("Please enter a target role"); return; }
+    if (!role.trim()) { toast("Please enter a target role"); return; }
     setLoading(true);
     try {
       const res = await axios.post(`${API}/roadmap`, {
@@ -199,7 +200,7 @@ const SkillRoadmap = () => {
       }, { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
       const data = res.data;
       if (data.error) {
-        alert(data.error);
+        toast(data.error);
         setLoading(false);
         return;
       }
@@ -245,7 +246,7 @@ const SkillRoadmap = () => {
       setUser(userRes.data);
     } catch (err) {
       console.error(err);
-      alert(err.response?.data?.detail || "Something went wrong with the roadmap. Please try again.");
+      toast(err.response?.data?.detail || "Something went wrong with the roadmap. Please try again.");
     }
     setLoading(false);
   };

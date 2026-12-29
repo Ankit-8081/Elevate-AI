@@ -8,6 +8,7 @@ import {
   Mic, MicOff, Globe, HardHat
 } from 'lucide-react';
 import jsPDF from 'jspdf';
+import { toast } from "../components/dialogs";
 
 const API = import.meta.env.VITE_API_BASE_URL;
 
@@ -452,7 +453,7 @@ const SkillRoadmap2 = () => {
     return content;
   };
   const handleGenerate = async () => {
-    if (!role.trim()) { alert("Please enter a target role"); return; }
+    if (!role.trim()) { toast("Please enter a target role"); return; }
     setLoading(true);
     try {
       const res = await axios.post(`${API}/roadmap`, {

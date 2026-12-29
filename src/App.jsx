@@ -2,6 +2,7 @@ import { hasLiveLogin, clearLogin } from './session';
 import React, { lazy, Suspense, useEffect } from "react";
 import axios from "axios";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { DialogHost } from "./components/dialogs";
 
 
 // each page downloads only when first opened
@@ -58,6 +59,8 @@ const usePresence = () => {
 function App() {
   usePresence();
   return (
+    <>
+    <DialogHost />
     <Suspense fallback={<div className="min-h-screen bg-[#050b14]" />}>
     <Routes>
 
@@ -185,6 +188,7 @@ function App() {
 
     </Routes>
     </Suspense>
+    </>
   );
 }
 

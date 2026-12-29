@@ -24,6 +24,7 @@ import rasikaImg from "../assets/Rasika.jpg"
 import shreyanshImg from "../assets/Shreyansh.jpeg"
 import emailjs from "@emailjs/browser";
 import { useRef } from "react";
+import { toast } from "./dialogs";
 
 const AboutPage = () => {
   const location = useLocation();
@@ -86,10 +87,10 @@ const sendEmail = (e) => {
     "T3Y0FqLGUreR9NseC"
   ).then(
     () => {
-      alert("Message sent successfully!");
+      toast("Message sent successfully!", "success");
     },
     () => {
-      alert("Failed to send message.");
+      toast("Failed to send message.");
     }
   );
 };
