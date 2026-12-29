@@ -1,3 +1,4 @@
+import { whileReplacingToken } from "../session";
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -343,14 +344,17 @@ const ProfilePage = () => {
     const confirm_password = prompt("Confirm new password");
     if (!current_password || !new_password || !confirm_password) return;
     if (new_password !== confirm_password) { alert("Passwords do not match"); return; }
-    if (new_password.length < 6) { alert("Password must be at least 6 characters"); return; }
+    if (new_password.length < 8) { alert("Password must be at least 8 characters"); return; }
     try {
-      await axios.post(
-        `${API}/change-password`,
-        { current_password, new_password },
-        { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } }
-      );
-      alert("Password updated successfully");
+      await whileReplacingToken(async () => {
+        const res = await axios.post(
+          `${API}/change-password`,
+          { current_password, new_password },
+          { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } }
+        );
+        localStorage.setItem("token", res.data.token);
+      });
+      alert("Password updated. Other devices have been logged out.");
     } catch (err) {
       alert(err.response?.data?.detail || "Error updating password");
     }

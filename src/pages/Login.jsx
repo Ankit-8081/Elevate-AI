@@ -132,7 +132,7 @@ function Login() {
 
   if (!form.password) {
     err.password = "PASSWORD_REQUIRED";
-  } else if (form.password.length < 8) {
+  } else if (isSignup && form.password.length < 8) {
     err.password = "PASSWORD_MIN_8_CHARACTERS";
   }
 

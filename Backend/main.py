@@ -1,3 +1,5 @@
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 # ─────────────────────────────────────────────
 # IMPORTS
 # ─────────────────────────────────────────────
@@ -13,7 +15,7 @@ import uvicorn
 
 from typing import List, Literal, Optional
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import HumanMessage
@@ -57,6 +59,13 @@ load_dotenv()
 app = FastAPI()
 roadmap_engine = Roadmap()
 
+
+@app.exception_handler(RequestValidationError)
+def invalid_input(request: Request, error: RequestValidationError):
+    # pages show "detail" as text, so send one sentence, not FastAPI's list
+    first = error.errors()[0]
+    message = first["msg"].removeprefix("Value error, ")
+    return JSONResponse({"detail": f"{first['loc'][-1]}: {message}"}, status_code=422)
 
 app.add_middleware(
     CORSMiddleware,
@@ -127,29 +136,29 @@ class MarketReadiness(BaseModel):
     certifications: List[str] = Field(description="List certifications found in resume")
 
 class RoadmapRequest(BaseModel):
-    topic: str
-    experience_level: str
-    learning_style: str
-    limit: int = 5
-    language: str = "en"
+    topic: str = Field(max_length=100)
+    experience_level: str = Field(max_length=50)
+    learning_style: str = Field(max_length=100)
+    limit: int = Field(default=5, ge=1, le=10)
+    language: str = Field(default="en", max_length=10)
 
 class ProfileUpdate(BaseModel):
-    name: str
-    username: str
-    phone: str
-    bio: str
-    current_role: str
-    target_role: str
-    linkedin: str
-    professional_links: list
+    name: str = Field(max_length=100)
+    username: str = Field(max_length=100)
+    phone: str = Field(max_length=30)
+    bio: str = Field(max_length=2000)
+    current_role: str = Field(max_length=150)
+    target_role: str = Field(max_length=150)
+    linkedin: str = Field(max_length=300)
+    professional_links: list = Field(max_length=20)
 
 class JobSearchRequest(BaseModel):
-    query: str
-    location: str
-    sources: List[str]
+    query: str = Field(max_length=100)
+    location: str = Field(max_length=100)
+    sources: List[str] = Field(max_length=3)
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(max_length=4000)
     conversation_id: Optional[int] = None  # None starts a new chat
 
 class RoadmapSkill(BaseModel):
@@ -169,8 +178,15 @@ class ResumeGenerateRequest(BaseModel):
     session_id: str
     resume_data: dict
 
+    @field_validator("resume_data")
+    @classmethod
+    def not_too_large(cls, value):
+        if len(json.dumps(value)) > 20000:
+            raise ValueError("The resume is too long")
+        return value
+
 class AddComment(BaseModel):
-    comment: str
+    comment: str = Field(max_length=1000)
 
 # ─────────────────────────────────────────────
 # DATABASE INIT
@@ -519,7 +535,7 @@ def get_resume_file(filename: str, credentials: HTTPAuthorizationCredentials = D
 @app.post("/upload-resume", dependencies=[limited("/upload-resume", 5)])
 async def analyze_uploaded_resume(
     file: UploadFile = File(...),
-    target_job: str = Form(...),
+    target_job: str = Form(..., max_length=100),
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):
     try:
@@ -1086,7 +1102,7 @@ def parse_tags(text):
 
 @app.post("/feed/create")
 async def create_post(
-    content: str = Form(""),
+    content: str = Form("", max_length=5000),
     tags: str = Form("[]"),
     file: UploadFile = File(None),
     credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -1232,7 +1248,7 @@ def get_comments(post_id: int, credentials: HTTPAuthorizationCredentials = Depen
 @app.post("/messages/send")
 async def send_message(
     receiver_id: int = Form(...),
-    message: str = Form(""),
+    message: str = Form("", max_length=5000),
     file: UploadFile = File(None),
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ):

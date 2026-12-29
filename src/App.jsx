@@ -1,3 +1,4 @@
+import { hasLiveLogin, clearLogin } from './session';
 import React, { lazy, Suspense, useEffect } from "react";
 import axios from "axios";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
@@ -23,10 +24,11 @@ const ElevateFeed = lazy(() => import("./pages/feed"));
 const SkillRoadmap2 = lazy(() => import("./pages/Roadmap2"));
 
 const ProtectedRoute = ({ children }) => {
-  const user = localStorage.getItem("user");
+  const user = localStorage.getItem("user") && hasLiveLogin();
   const location = useLocation();
 
   if (!user) {
+    clearLogin();
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
