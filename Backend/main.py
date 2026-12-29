@@ -11,6 +11,7 @@ import base64
 import tempfile
 import traceback
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import uvicorn
 
 from typing import List, Literal, Optional
@@ -35,7 +36,7 @@ from interview_ai import generate_question, evaluate_answer, analyze_video, tran
 from groq import RateLimitError
 from models import InterviewStart
 from chatbot_service import ask_bot
-from web_scraping import LinkedInScraper, NaukriScraper, SerpApiScraper
+from web_scraping import LinkedInScraper, NaukriScraper, SerpApiScraper, matched_skills
 from agentic_workflow.resume_builder_agent.main import generate_resume
 from agentic_workflow.resume_builder_agent.builder import as_page
 
@@ -540,7 +541,9 @@ async def analyze_uploaded_resume(
 ):
     try:
         email = verify_token(credentials.credentials)
-        file_ext, contents = await read_upload(file, RESUME_TYPES)
+        file_ext, contents = await read_upload(file, {"pdf"})  # the AI only reads PDFs
+        if b"%PDF" not in contents[:1024]:
+            raise HTTPException(status_code=400, detail="That file is not a valid PDF")
 
         # these AI calls block, so they run in a thread to keep the server answering others
         report = await asyncio.to_thread(analyze_resume, contents, target_job)
@@ -597,34 +600,34 @@ def generate_resume_api(
 
 # ── Jobs ──────────────────────────────────────
 @app.post("/jobs/search", dependencies=[limited("/jobs/search", 5)])
-def search_jobs(data: JobSearchRequest):
-    results = []
-    try:
-        if "linkedin" in data.sources:
-            found = LinkedInScraper().fetch_jobs(data.query, data.location)
-            for j in found if isinstance(found, list) else []:
-                j["source"] = "LinkedIn"
-                results.append(j)
-        if "naukri" in data.sources:
-            naukri_jobs = NaukriScraper().fetch_jobs(data.query, data.location)
-            if isinstance(naukri_jobs, list):
-                for j in naukri_jobs:
-                    j["source"] = "Naukri"
+def search_jobs(data: JobSearchRequest, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    email = verify_token(credentials.credentials)
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT skills FROM users WHERE email=%s", (email,))
+    row = cursor.fetchone()
+    conn.close()
+    skills = json.loads(row["skills"]) if row and row["skills"] else []
+
+    sources = {"linkedin": ("LinkedIn", LinkedInScraper), "naukri": ("Naukri", NaukriScraper),
+               "web": ("Web", SerpApiScraper)}
+    chosen = [sources[s] for s in dict.fromkeys(data.sources) if s in sources]
+    results, failed = [], []
+    # all sources at once, and one failing must not lose the others
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        running = [(name, pool.submit(lambda s=scraper: s().fetch_jobs(data.query, data.location)))
+                   for name, scraper in chosen]
+        for name, task in running:
+            try:
+                for j in task.result():
+                    j["source"] = name
+                    j["matched_skills"] = matched_skills(skills, j.pop("match_text", ""))
                     results.append(j)
-        if "web" in data.sources:
-            found = SerpApiScraper().fetch_jobs(data.query, data.location)
-            for j in found if isinstance(found, list) else []:
-                j["source"] = "Web"
-                results.append(j)
-    except Exception as e:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail="Something went wrong on the server")
-    return {"jobs": results}
-
-
-@app.get("/jobs")
-def get_jobs():
-    return "Search to get job results"
+            except Exception as e:
+                # only the error type: the message can contain the API key in the URL
+                print(f"Job search: {name} failed ({type(e).__name__})")
+                failed.append(name)
+    return {"jobs": results, "failed": failed, "has_skills": bool(skills)}
 
 
 @app.get("/user/best-job")

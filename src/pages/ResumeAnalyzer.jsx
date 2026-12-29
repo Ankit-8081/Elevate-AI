@@ -33,9 +33,11 @@ export default function ResumeDashboard() {
   const [score, setScore] = useState(0);
   // 1. Add a state to store the best role specifically
   const [bestRole, setBestRole] = useState("");
+  const [error, setError] = useState("");
 
   const onUpload = async () => {
     if (!file) return;
+    setError("");
     setAnalyzing(true);
     const formData = new FormData();
     formData.append("file", file);
@@ -61,7 +63,7 @@ export default function ResumeDashboard() {
 
 
     } catch (err) {
-      console.error("Resume analysis error:", err);
+      setError(err.response?.data?.detail || "Could not analyze the resume. Please try again.");
     }
     setAnalyzing(false);
   };
@@ -153,9 +155,9 @@ export default function ResumeDashboard() {
                         <Upload className="text-cyan-400" size={28} />
                       </div>
                       <h3 className="text-lg font-bold text-white">{file ? file.name : "Drop Resume Here"}</h3>
-                      <p className="text-sm text-slate-500 mt-2 font-medium">PDF, DOCX up to 10MB</p>
+                      <p className="text-sm text-slate-500 mt-2 font-medium">PDF only, up to 5MB</p>
                     </div>
-                    <input type="file" className="hidden" onChange={(e) => setFile(e.target.files[0])} accept=".pdf,.docx" />
+                    <input type="file" className="hidden" onChange={(e) => setFile(e.target.files[0])} accept=".pdf" />
                   </label>
                   <div className="relative group">
                     <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-cyan-400 transition-colors">
@@ -180,6 +182,7 @@ export default function ResumeDashboard() {
                     <Sparkles size={18} />
                     Analyze Profile
                   </button>
+                  {error && <p role="alert" className="text-center text-rose-400 text-sm">{error}</p>}
                 </div>
               </motion.div>
             </div>

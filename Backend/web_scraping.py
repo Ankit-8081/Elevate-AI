@@ -1,15 +1,28 @@
 import requests
 from bs4 import BeautifulSoup
 from urllib.parse import quote
+from datetime import timedelta
+import re
 from apify_client import ApifyClient
 import os
 from dotenv import load_dotenv
 load_dotenv()
+
+TIMEOUT = 15  # seconds, so one slow site cannot hang the search
+
+
+def matched_skills(skills, text):
+    """The user's skills that appear as whole words in a job's text."""
+    # shortcut: exact wording only ("JS" != "JavaScript"), add aliases if matches look too low
+    return [s for s in skills if s.strip() and re.search(
+        rf"(?<![A-Za-z0-9+#]){re.escape(s.strip())}(?![A-Za-z0-9+#])", text, re.IGNORECASE)]
+
 class JobScraper:
     """Base class for Job Scrapers to ensure consistent data structure."""
     
-    def _format_job(self, title=None, location=None, description="", company=None, url=None):
+    def _format_job(self, title=None, location=None, description="", company=None, url=None, full_text=""):
         return {
+            "match_text": f"{title or ''} {full_text}",  # used for skill matching, not sent to the browser
             "title": title,
             "location": location,
             "description": description,
@@ -29,9 +42,8 @@ class LinkedInScraper(JobScraper):
         encoded_location = quote(location)
         list_url = f"https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={encoded_title}&location={encoded_location}&start=0"
         
-        response = requests.get(list_url, headers=self.headers)
-        if response.status_code != 200:
-            return {"error": f"Upstream {response.status_code}"}
+        response = requests.get(list_url, headers=self.headers, timeout=TIMEOUT)
+        response.raise_for_status()
 
         soup = BeautifulSoup(response.text, 'html.parser')
         jobs = []
@@ -70,29 +82,32 @@ class NaukriScraper(JobScraper):
 
     def fetch_jobs(self, query="software engineer", location="Bangalore", max_results=5):
         if not self.client:
-            return {"error": "APIFY_TOKEN not configured"}
+            raise RuntimeError("APIFY_TOKEN not configured")
 
-        try:
-            run_input = {
-                "query": query,
-                "location": location,
-                "max_results": int(max_results),
-            }
-            run = self.client.actor("muhammetakkurtt/naukri-job-scraper").call(run_input=run_input)
-            dataset_items = self.client.dataset(run["defaultDatasetId"]).list_items().items
+        run_input = {
+            "query": query,
+            "location": location,
+            "max_results": int(max_results),
+        }
+        run = self.client.actor("muhammetakkurtt/naukri-job-scraper").call(
+            run_input=run_input, run_timeout=timedelta(seconds=60),
+            wait_duration=timedelta(seconds=40), logger=None)
+        items = self.client.dataset(run.default_dataset_id).list_items().items
+        if not items and run.status != "SUCCEEDED":
+            raise RuntimeError(f"Naukri run ended as {run.status}")
 
-            jobs = []
-            for j in dataset_items:
-                jobs.append(self._format_job(
-                    title=j.get("Job Title") or j.get("title"),
-                    location=location,
-                    description=f"Job Description: {j.get('jobDescription', '')[:300]}. Salary: {j.get('salary')}",
-                    company=j.get("Company") or j.get("company"),
-                    url=j.get("jdURL")
-                ))
-            return jobs
-        except Exception as e:
-            return {"error": str(e)}
+        jobs = []
+        for j in items:
+            text = j.get("jobDescription") or ""
+            jobs.append(self._format_job(
+                title=j.get("Job Title") or j.get("title"),
+                location=location,
+                description=f"Job Description: {text[:300]}. Salary: {j.get('salary')}",
+                company=j.get("Company") or j.get("company"),
+                url=j.get("jdURL"),
+                full_text=text,
+            ))
+        return jobs
 
 class SerpApiScraper(JobScraper):
     def __init__(self):
@@ -102,27 +117,24 @@ class SerpApiScraper(JobScraper):
         query_string = f"{title or ''} {location or ''}".strip()
         url = f"https://serpapi.com/search.json?engine=google_jobs&q={quote(query_string)}&api_key={self.api_key}"
 
-        try:
-            response = requests.get(url)
-            response.raise_for_status()
-            data = response.json()
-            raw_jobs = data.get("jobs_results", [])
-            
-            jobs = []
-            for j in raw_jobs:
-                apply_options = j.get("apply_options", [])
-                apply_url = apply_options[0].get("link") if apply_options else ""
+        response = requests.get(url, timeout=TIMEOUT)
+        response.raise_for_status()
+        raw_jobs = response.json().get("jobs_results", [])
 
-                jobs.append(self._format_job(
-                    title=j.get("title"),
-                    location=location,
-                    description=j.get("description", "")[:300],
-                    company=j.get("company_name"),
-                    url=apply_url
-                ))
-            return jobs
-        except Exception as e:
-            return {"error": str(e)}
+        jobs = []
+        for j in raw_jobs:
+            apply_options = j.get("apply_options", [])
+            apply_url = apply_options[0].get("link") if apply_options else ""
+
+            jobs.append(self._format_job(
+                title=j.get("title"),
+                location=location,
+                description=j.get("description", "")[:300],
+                company=j.get("company_name"),
+                url=apply_url,
+                full_text=j.get("description", ""),
+            ))
+        return jobs
 
 if __name__ == "__main__":
     li_scraper = LinkedInScraper()
