@@ -80,6 +80,12 @@ class Features(unittest.TestCase):
         self.assertEqual(day(18, 29), date(2026, 1, 1))
         self.assertEqual(day(18, 30), date(2026, 1, 2))
 
+    def test_internship_titles(self):
+        for title in ("Software Intern", "ML Internship", "Graduate Trainee"):
+            self.assertTrue(web_scraping.INTERN_TITLE.search(title), title)
+        for title in ("Internal Tools Engineer", "International Sales Manager"):
+            self.assertFalse(web_scraping.INTERN_TITLE.search(title), title)
+
     def test_interview_run_needs_your_own_interview(self):
         with self.assertRaises(HTTPException) as caught:
             code_runner.check_limits("a@b.com", "no-such-session")

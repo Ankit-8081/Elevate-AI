@@ -43,6 +43,10 @@
 - Role-specific learning paths with resources
 - Skill tracking, readiness score and login streak
 
+### 🎓 Internship search
+- Results from LinkedIn and the web, with a work from home filter and matching skills
+- Links to Internshala, Wellfound, Y Combinator and GeeksforGeeks
+
 ### 🔍 Job search
 - Results from LinkedIn, Naukri and the web
 

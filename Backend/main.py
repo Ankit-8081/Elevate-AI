@@ -36,7 +36,7 @@ from interview_ai import generate_question, evaluate_answer, analyze_video, tran
 from groq import RateLimitError
 from models import InterviewStart
 from chatbot_service import ask_bot
-from web_scraping import LinkedInScraper, NaukriScraper, SerpApiScraper, matched_skills
+from web_scraping import LinkedInScraper, NaukriScraper, SerpApiScraper, matched_skills, INTERN_TITLE
 from agentic_workflow.resume_builder_agent.main import generate_resume
 from agentic_workflow.resume_builder_agent.builder import as_page
 
@@ -158,6 +158,8 @@ class JobSearchRequest(BaseModel):
     query: str = Field(max_length=100)
     location: str = Field(max_length=100)
     sources: List[str] = Field(max_length=3)
+    kind: Literal["job", "internship"] = "job"
+    remote: bool = False
 
 class ChatRequest(BaseModel):
     message: str = Field(max_length=4000)
@@ -619,15 +621,34 @@ def search_jobs(data: JobSearchRequest, credentials: HTTPAuthorizationCredential
 
     sources = {"linkedin": ("LinkedIn", LinkedInScraper), "naukri": ("Naukri", NaukriScraper),
                "web": ("Web", SerpApiScraper)}
+    internship = data.kind == "internship"
+    if internship:
+        sources.pop("naukri")  # its scraper has no internship filter
     chosen = [sources[s] for s in dict.fromkeys(data.sources) if s in sources]
+
+    def search(name, scraper):
+        if not internship:
+            return scraper().fetch_jobs(data.query, data.location)
+
+        def build():
+            found = scraper().fetch_jobs(data.query, data.location, internship=True, remote=data.remote)
+            found = [j for j in found if INTERN_TITLE.search(j["title"] or "")]
+            if not found:
+                raise LookupError  # an empty answer may be a temporary block, so do not keep it
+            return found
+
+        key = ("internship", name, data.query.strip().lower(), data.location.strip().lower(), data.remote)
+        try:
+            return cached(key, INTERNSHIP_CACHE_SECONDS, build)
+        except LookupError:
+            return []
     results, failed = [], []
     # all sources at once, and one failing must not lose the others
     with ThreadPoolExecutor(max_workers=3) as pool:
-        running = [(name, pool.submit(lambda s=scraper: s().fetch_jobs(data.query, data.location)))
-                   for name, scraper in chosen]
+        running = [(name, pool.submit(search, name, scraper)) for name, scraper in chosen]
         for name, task in running:
             try:
-                for j in task.result():
+                for j in map(dict, task.result()):  # copies: cached jobs are shared by all users
                     j["source"] = name
                     j["matched_skills"] = matched_skills(skills, j.pop("match_text", ""))
                     results.append(j)
@@ -864,6 +885,7 @@ def update_streak(credentials: HTTPAuthorizationCredentials = Depends(security))
 
 # ── Stats ─────────────────────────────────────
 _cache = {}
+INTERNSHIP_CACHE_SECONDS = 6 * 3600  # repeat searches must not use up the search quota
 
 
 def cached(key, seconds, build):
@@ -872,6 +894,8 @@ def cached(key, seconds, build):
     if hit and time.monotonic() - hit[0] < seconds:
         return hit[1]
     value = build()
+    if len(_cache) > 500:  # search keys come from users, so this must not grow for ever
+        _cache.clear()
     _cache[key] = (time.monotonic(), value)
     return value
 

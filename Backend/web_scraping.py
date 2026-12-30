@@ -11,6 +11,9 @@ load_dotenv()
 TIMEOUT = 15  # seconds, so one slow site cannot hang the search
 
 
+INTERN_TITLE = re.compile(r"\b(intern|interns|internship|trainee|apprentice)\b", re.IGNORECASE)
+
+
 def matched_skills(skills, text):
     """The user's skills that appear as whole words in a job's text."""
     # shortcut: exact wording only ("JS" != "JavaScript"), add aliases if matches look too low
@@ -20,8 +23,9 @@ def matched_skills(skills, text):
 class JobScraper:
     """Base class for Job Scrapers to ensure consistent data structure."""
     
-    def _format_job(self, title=None, location=None, description="", company=None, url=None, full_text=""):
+    def _format_job(self, title=None, location=None, description="", company=None, url=None, full_text="", pay=None):
         return {
+            "pay": pay,
             "match_text": f"{title or ''} {full_text}",  # used for skill matching, not sent to the browser
             "title": title,
             "location": location,
@@ -37,11 +41,17 @@ class LinkedInScraper(JobScraper):
             "Accept": "text/html,application/xhtml+xml"
         }
 
-    def fetch_jobs(self, title="Software Engineer", location="United States"):
+    def fetch_jobs(self, title="Software Engineer", location="United States", internship=False, remote=False):
+        if internship:
+            location = location or "India"
         encoded_title = quote(title)
         encoded_location = quote(location)
         list_url = f"https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={encoded_title}&location={encoded_location}&start=0"
-        
+        if internship:
+            list_url += "&f_JT=I"  # job type: internship
+        if remote:
+            list_url += "&f_WT=2"  # workplace: remote
+
         response = requests.get(list_url, headers=self.headers, timeout=TIMEOUT)
         response.raise_for_status()
 
@@ -68,7 +78,7 @@ class LinkedInScraper(JobScraper):
                 # LinkedIn guest search doesn't provide full description in the list view
                 jobs.append(self._format_job(
                     title=job_title,
-                    location=location,
+                    location=location_text or location,
                     description="Visit URL for full description", 
                     company=company,
                     url=job_url
@@ -113,7 +123,12 @@ class SerpApiScraper(JobScraper):
     def __init__(self):
         self.api_key = os.getenv("Serp_API_Key")
 
-    def fetch_jobs(self, title="Software Engineer", location="United States"):
+    def fetch_jobs(self, title="Software Engineer", location="United States", internship=False, remote=False):
+        if internship:
+            title = f"{title} internship"
+            location = location or "India"
+        if remote:
+            location = f"work from home {location}"
         query_string = f"{title or ''} {location or ''}".strip()
         url = f"https://serpapi.com/search.json?engine=google_jobs&q={quote(query_string)}&api_key={self.api_key}"
 
@@ -128,8 +143,9 @@ class SerpApiScraper(JobScraper):
 
             jobs.append(self._format_job(
                 title=j.get("title"),
-                location=location,
+                location=j.get("location") or location,
                 description=j.get("description", "")[:300],
+                pay=j.get("detected_extensions", {}).get("salary"),
                 company=j.get("company_name"),
                 url=apply_url,
                 full_text=j.get("description", ""),
