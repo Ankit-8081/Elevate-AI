@@ -115,6 +115,15 @@ function App() {
         }
       />
 
+      <Route
+        path="/Internships"
+        element={
+          <ProtectedRoute>
+            <FindJobs key="internships" internships />
+          </ProtectedRoute>
+        }
+      />
+
        <Route
         path="/Find_jobs"
         element={

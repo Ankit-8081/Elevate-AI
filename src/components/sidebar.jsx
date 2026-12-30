@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
-  LayoutDashboard,
+  LayoutDashboard, GraduationCap,
   FileText,
   Map,
   Mic2,
@@ -84,19 +84,79 @@ useEffect(() => {
     return () => clearInterval(interval);
   }, [token]);
 
-  const navItems = [
-    { name: "Dashboard", icon: LayoutDashboard, path: "/Dashboard" },
-    { name: "Resume Analyzer", icon: FileText, path: "/ResumeAnalyzer" },
-    { name: "Find Jobs", icon: Search, path: "/Find_jobs" },
-    { name: "Resume Builder", icon: FileEdit, path: "/ResumeBuilder" },
-    { name: "Skill Roadmap", icon: Map, path: "/Roadmap" },
-    { name: "Interview", icon: Mic2, path: "/Interview" },
-    { name: "Code Editor", icon: Code2, path: "/code" },
-    { name: "Profile", icon: User, path: "/profile" },
-    { name: "Leaderboard", icon: Trophy, path: "/leaderboard" },
-    { name: "Messages", icon: MessageSquare, path: "/messages" },
-    { name: "Feed", icon: Sparkles, path: "/feed" }
+  const sections = [
+    { items: [{ name: "Dashboard", icon: LayoutDashboard, path: "/Dashboard" }] },
+    {
+      title: "Career",
+      items: [
+        { name: "Resume Analyzer", icon: FileText, path: "/ResumeAnalyzer" },
+        { name: "Resume Builder", icon: FileEdit, path: "/ResumeBuilder" },
+        { name: "Find Jobs", icon: Search, path: "/Find_jobs" },
+        { name: "Internships", icon: GraduationCap, path: "/Internships" },
+      ],
+    },
+    {
+      title: "Prepare",
+      items: [
+        { name: "Skill Roadmap", icon: Map, path: "/Roadmap" },
+        { name: "Interview", icon: Mic2, path: "/Interview" },
+        { name: "Code Editor", icon: Code2, path: "/code" },
+      ],
+    },
+    {
+      title: "Community",
+      items: [
+        { name: "Feed", icon: Sparkles, path: "/feed" },
+        { name: "Messages", icon: MessageSquare, path: "/messages" },
+        { name: "Leaderboard", icon: Trophy, path: "/leaderboard" },
+      ],
+    },
   ];
+  const profileItem = { name: "Profile", icon: User, path: "/profile" };
+
+  const navButton = (item) => {
+    const isActive = location.pathname === item.path;
+
+    return (
+      <button
+        key={item.name}
+        onClick={() => navigate(item.path)}
+        title={expanded ? undefined : item.name}
+        aria-label={item.name}
+        aria-current={isActive ? "page" : undefined}
+        className={`relative w-full flex items-center gap-3 px-3 py-2 rounded-xl transition-all ${
+          isActive
+            ? "bg-white/10 text-cyan-400"
+            : "text-slate-400 hover:text-white hover:bg-white/5"
+        }`}
+      >
+        <item.icon className="w-5 h-5 shrink-0" />
+
+        {expanded && (
+          <span className="text-sm font-medium whitespace-nowrap">
+            {item.name}
+          </span>
+        )}
+
+        {item.name === "Messages" && messageCount > 0 && (
+          <span
+            className={`absolute text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500 text-white font-bold ${
+              expanded ? "top-1 right-2" : "top-0 right-0"
+            }`}
+          >
+            {messageCount}
+          </span>
+        )}
+
+        {isActive && (
+          <motion.div
+            layoutId="activeGlow"
+            className="absolute left-0 w-1 h-6 bg-cyan-400 rounded-r"
+          />
+        )}
+      </button>
+    );
+  };
 
   const MessagePopup = ({ count, onClose }) => {
   return (
@@ -142,7 +202,7 @@ useEffect(() => {
     >
       <div
         onClick={() => navigate("/Dashboard")}
-        className="flex items-center gap-3 mb-8 cursor-pointer px-2"
+        className="flex items-center gap-3 mb-4 cursor-pointer px-2"
       >
         <div className="p-2 bg-gradient-to-br from-cyan-500 to-violet-600 rounded-lg">
           <Sparkles className="w-5 h-5 text-white" />
@@ -155,48 +215,23 @@ useEffect(() => {
         )}
       </div>
 
-      <nav className="space-y-2 flex-1">
-        {navItems.map((item) => {
-          const isActive = location.pathname === item.path;
-
-          return (
-            <button
-              key={item.name}
-              onClick={() => navigate(item.path)}
-              className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all ${
-                isActive
-                  ? "bg-white/10 text-cyan-400"
-                  : "text-slate-400 hover:text-white hover:bg-white/5"
-              }`}
-            >
-              <item.icon className="w-5 h-5 shrink-0" />
-
-              {expanded && (
-                <span className="text-sm font-medium whitespace-nowrap">
-                  {item.name}
-                </span>
-              )}
-
-             {item.name === "Messages" && messageCount > 0 && (
-  <span
-    className={`absolute text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500 text-white font-bold ${
-      expanded ? "top-1 right-2" : "-top-1 -right-1"
-    }`}
-  >
-    {messageCount}
-  </span>
-)}
-
-              {isActive && (
-                <motion.div
-                  layoutId="activeGlow"
-                  className="absolute left-0 w-1 h-6 bg-cyan-400 rounded-r"
-                />
-              )}
-            </button>
-          );
-        })}
+      {/* scrolls on short screens so no link is ever cut off */}
+      <nav className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+        {sections.map((section, i) => (
+          <div key={section.title || i} className="space-y-1">
+            {section.title && (expanded ? (
+              <p className="px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {section.title}
+              </p>
+            ) : (
+              <div className="mx-2 my-2 h-px bg-white/10" />
+            ))}
+            {section.items.map(navButton)}
+          </div>
+        ))}
       </nav>
+
+      <div className="mt-2 border-t border-white/10 pt-2">{navButton(profileItem)}</div>
 
       <button
         onClick={() => setExpanded(!expanded)}
