@@ -15,7 +15,8 @@ import axios from "axios";
 import { toast } from "../components/dialogs";
 
 const API = import.meta.env.VITE_API_BASE_URL;
-const FindJobs = () => {
+// The Find Internships page is this same page with `internships` set
+const FindJobs = ({ internships = false }) => {
   const location = useLocation();
   const [loading, setLoading] = useState(false);
   const [jobs, setJobs] = useState([]);
@@ -26,14 +27,30 @@ const FindJobs = () => {
     query: "",
     location: "",
     experience: "Intermediate",
-    sources: ["linkedin", "naukri", "web"],
+    sources: internships ? ["linkedin", "web"] : ["linkedin", "naukri", "web"],
+    kind: internships ? "internship" : "job",
+    remote: false,
   });
+  const noun = internships ? "internships" : "jobs";
 
   const sources = [
     { id: "linkedin", label: "LinkedIn", color: "bg-blue-600" },
     { id: "naukri", label: "Naukri", color: "bg-orange-500" },
-    { id: "web", label: "Web Jobs", color: "bg-emerald-500" },
-  ];
+    { id: "web", label: internships ? "Web" : "Web Jobs", color: "bg-emerald-500" },
+  ].filter((s) => !internships || s.id !== "naukri");
+
+  const role = searchQuery.query.trim();
+  const externalSites = [
+    internships && {
+      label: "Internshala",
+      url: role
+        ? `https://internshala.com/internships/keywords-${encodeURIComponent(role)}/`
+        : "https://internshala.com/internships/",
+    },
+    { label: "Wellfound", url: "https://wellfound.com/jobs" },
+    { label: "Y Combinator", url: `https://www.workatastartup.com/${internships ? "internships" : "jobs"}` },
+    { label: "GeeksforGeeks", url: "https://www.geeksforgeeks.org/jobs" },
+  ].filter(Boolean);
 
   // ... inside FindJobs component
 
@@ -104,7 +121,7 @@ const FindJobs = () => {
     e.preventDefault();
 
     if (!searchQuery.query) {
-      toast("Please enter a job title");
+      toast(internships ? "Please enter a role" : "Please enter a job title");
       return;
     }
     runSearch(searchQuery);
@@ -139,12 +156,14 @@ const FindJobs = () => {
             <h3 className="text-4xl lg:text-6xl font-bold tracking-tight text-white">
               Find Your Next{" "}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-cyan-400">
-                Opportunity
+                {internships ? "Internship" : "Opportunity"}
               </span>
             </h3>
 
             <p className="text-slate-400 max-w-2xl mx-auto text-lg">
-              Search jobs across LinkedIn, Naukri, and the open web powered by AI matching.
+              {internships
+                ? "Search internships on LinkedIn and the open web, and see which of your skills they mention."
+                : "Search jobs across LinkedIn, Naukri, and the open web powered by AI matching."}
             </p>
 
             <form
@@ -156,7 +175,7 @@ const FindJobs = () => {
                 <input
                   type="text"
                   value={searchQuery.query}
-                  placeholder="Job title or keywords"
+                  placeholder={internships ? "Role, e.g. web developer" : "Job title or keywords"}
                   className="bg-transparent border-none outline-none w-full py-3 text-white placeholder:text-slate-500"
                   onChange={(e) =>
                     setSearchQuery({
@@ -172,7 +191,7 @@ const FindJobs = () => {
                 <input
                   type="text"
                   value={searchQuery.location}
-                  placeholder="Location"
+                  placeholder={internships ? "City (blank = all India)" : "Location"}
                   className="bg-transparent border-none outline-none w-full py-3 text-white placeholder:text-slate-500"
                   onChange={(e) =>
                     setSearchQuery({
@@ -184,7 +203,7 @@ const FindJobs = () => {
               </div>
 
               <button className="bg-indigo-600 hover:bg-indigo-500 text-white px-8 py-3 rounded-xl font-semibold transition-all flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20">
-                {loading ? <Loader2 className="animate-spin" /> : "Search Jobs"}
+                {loading ? <Loader2 className="animate-spin" /> : "Search"}
               </button>
             </form>
 
@@ -207,6 +226,34 @@ const FindJobs = () => {
                   />
                   {source.label}
                 </button>
+              ))}
+              {internships && (
+                <>
+                  <label className="flex items-center gap-2 text-sm text-slate-300 px-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={searchQuery.remote}
+                      onChange={(e) => setSearchQuery({ ...searchQuery, remote: e.target.checked })}
+                    />
+                    Work from home
+                  </label>
+                </>
+              )}
+            </div>
+
+            {/* These sites do not allow automated collection, so we only link to them */}
+            <div className="flex flex-wrap justify-center items-center gap-3 text-sm">
+              <span className="text-slate-500">Also look on:</span>
+              {externalSites.map((site) => (
+                <a
+                  key={site.label}
+                  href={site.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-1.5 rounded-full font-medium border border-sky-500/30 text-sky-300 hover:bg-sky-500/10"
+                >
+                  {site.label} ↗
+                </a>
               ))}
             </div>
           </motion.section>
@@ -239,7 +286,7 @@ const FindJobs = () => {
 
                 <div className="col-span-full py-20 text-center border border-dashed border-white/10 rounded-3xl">
                   <Briefcase className="mx-auto text-slate-600 mb-4" size={48} />
-                  <h3 className="text-xl font-medium text-white">{searched ? "No jobs found. Try another title or location." : "Start Your Job Search"}</h3>
+                  <h3 className="text-xl font-medium text-white">{searched ? `No ${noun} found. Try another role or location.` : internships ? "Start Your Internship Search" : "Start Your Job Search"}</h3>
                 </div>
 
               )}
@@ -331,6 +378,8 @@ const JobCard = ({ job, onOpen }) => {
         {job.location || "Remote"}
       </div>
 
+      {job.pay && <p className="text-sm text-amber-200 mb-4">Pay: {job.pay}</p>}
+
       <SkillMatch skills={job.matched_skills} />
 
       {/* Footer */}
@@ -340,7 +389,7 @@ const JobCard = ({ job, onOpen }) => {
           className="flex items-center gap-2 text-sm font-semibold text-indigo-300
           group-hover:text-indigo-200 transition"
         >
-          View Job
+          View
           <ChevronRight size={18} />
         </button>
 
@@ -400,6 +449,8 @@ const JobModal = ({ job, onClose }) => {
 
           </div>
 
+
+          {job.pay && <p className="text-sm text-amber-200">Pay: {job.pay}</p>}
 
           <SkillMatch skills={job.matched_skills} />
 
